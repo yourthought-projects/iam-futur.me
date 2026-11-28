@@ -58,6 +58,7 @@ export function normalizeState(state = S) {
   if (!state.updatedAt) state.updatedAt = now;
   if (state.lastSyncAt === undefined || state.lastSyncAt === 0) state.lastSyncAt = null;
   if (state.account === undefined) state.account = null;
+  if (state.sessionActive === undefined) state.sessionActive = !!(state.user || state.account);
   if (!state.cfg) state.cfg = { theme: 'auto', unit: 'kg' };
   if (!state.meta) state.meta = { n: '', o: [] };
   if (!Array.isArray(state.meta.o)) state.meta.o = [];
@@ -132,6 +133,7 @@ export const S = normalizeState(Object.assign({
   updatedAt: Date.now(),
   lastSyncAt: null,
   account: null,
+  sessionActive: false,
   user: null,
   sex: 'm',
   age: 30,
@@ -155,6 +157,12 @@ export const S = normalizeState(Object.assign({
   h: null,
   meta: { n: '', o: [] }
 }, loaded || {}));
+
+export const displayName = () => {
+  if (S.user && String(S.user).trim()) return String(S.user).trim();
+  if (S.account && S.account.email) return String(S.account.email).split('@')[0] || 'Atleta';
+  return 'Atleta';
+};
 
 export const applyTheme = () => {
   const t = (S.cfg && S.cfg.theme) || 'auto';
@@ -318,6 +326,7 @@ export async function authSession(action, creds = {}, endpoint = '/api/auth/sess
     if (data.authenticated && data.user) {
       S.uid = data.user.userId || S.uid;
       S.account = { email: data.user.email, userId: S.uid, connectedAt: Date.now() };
+      S.sessionActive = true;
       persistLocal();
     } else if (action === 'logout' || (isCheck && data.authenticated === false)) {
       S.account = null;

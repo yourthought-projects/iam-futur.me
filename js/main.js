@@ -1,5 +1,5 @@
 import {
-  $, esc, uid, key, wd, today, S, isAlive, normalizeState, applyTheme, save,
+  $, esc, uid, key, wd, today, S, isAlive, normalizeState, applyTheme, save, persistLocal,
   recordTombstone, buildD1Payload, syncState, authSession, fromU, uLbl, toU, nav, draft, ui,
   eatenOf, calcNeeds
 } from './state.js';
@@ -102,16 +102,29 @@ document.addEventListener('click', e => {
     render();
     return;
   }
-  else if (a == 'view-d1') {
-    const pendingCount = (S.syncQueue || []).filter(q => q.status === 'pending').length;
-    openSheet(`<h2>Esquema SQL Cloudflare D1</h2>
-      <p class="mut" style="margin-top:0">ID de dispositivo/usuario: <b>${esc(S.uid)}</b> · Pendientes de sync: <b>${pendingCount}</b> · Tombstones: <b>${(S.tombstones || []).length}</b></p>
-      <pre style="background:var(--bg);border:1px solid var(--ln);border-radius:12px;padding:10px;font-size:11px;overflow-x:auto">CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, sex TEXT, age INT, height REAL, goal INT, macros_json TEXT, updated_at INT);
-CREATE TABLE routines (id TEXT PRIMARY KEY, user_id TEXT, name TEXT, days_json TEXT, start_date TEXT, until_date TEXT, ex_json TEXT, updated_at INT);
-CREATE TABLE workout_sets (id TEXT PRIMARY KEY, user_id TEXT, date TEXT, routine_id TEXT, ex_idx INT, ex_name TEXT, sets_json TEXT, updated_at INT);
-CREATE TABLE partner_links (id TEXT PRIMARY KEY, user_a_id TEXT, user_b_id TEXT, partner_name TEXT, partner_sex TEXT, invite_code TEXT UNIQUE, cycle_months INT, shared_rid TEXT, updated_at INT);
-CREATE TABLE partner_sessions (id TEXT PRIMARY KEY, link_id TEXT, date TEXT, b_sets_json TEXT, wod_json TEXT, updated_at INT);</pre>
-      <button type="button" class="btn g" style="width:100%;margin-top:10px" data-a="close">Cerrar</button>`, 'Esquema SQL Cloudflare D1');
+  else if (a == 'local-enter') {
+    const isFirstLogin = !(S.consent && S.consent.accepted);
+    if (isFirstLogin) {
+      const cb = $('#login-consent');
+      if (cb && !cb.checked) {
+        cb.focus();
+        const msgEl = $('#cloud-auth-msg');
+        if (msgEl) msgEl.textContent = 'Acepta el aviso de privacidad para continuar.';
+        return;
+      }
+      S.consent = { accepted: true, d: k, v: '3.0' };
+      ui.onboarding = true;
+      ui.obStep = 'per';
+      nav.tab = 'per';
+    } else {
+      ui.onboarding = false;
+      nav.tab = 'hoy';
+    }
+    S.sessionActive = true;
+    S.updatedAt = now;
+    if (!S.uid) S.uid = uid();
+    save('user_profile', S.uid, 'upsert');
+    render();
     return;
   }
   else if (a == 't-adj') { const s = +b.dataset.s; if (s === 0) { ui.timerEnd = 0; } else { ui.timerEnd = Math.max(Date.now(), ui.timerEnd) + s * 1000; } }
@@ -200,7 +213,17 @@ CREATE TABLE partner_sessions (id TEXT PRIMARY KEY, link_id TEXT, date TEXT, b_s
     if (id) { recordTombstone('note', id); deleteById(S.n, id); save('note', id, 'delete'); }
     render(); return;
   }
-  else if (a == 'out') { S.user = null; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
+  else if (a == 'out') {
+    S.sessionActive = false;
+    ui.onboarding = false;
+    ui.nutTour = false;
+    const hadAccount = !!S.account;
+    S.account = null;
+    persistLocal();
+    if (hadAccount) authSession('logout').catch(() => {});
+    render();
+    return;
+  }
   else if (a == 'set-sex') { S.sex = b.dataset.v; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
   else if (a == 'apply-calc') {
     const n = calcNeeds();
@@ -340,38 +363,21 @@ document.addEventListener('submit', e => {
   e.preventDefault(); sync();
   const f = e.target, d = Object.fromEntries(new FormData(f)), k = today(), t = f.dataset.f, now = Date.now();
 
-  if (t == 'login') {
-    const isFirstLogin = !(S.consent && S.consent.accepted);
-    S.user = d.u.trim() || 'atleta'; S.sex = d.sex || 'm'; S.age = +d.age || 30;
-    S.updatedAt = now;
-    if (!S.uid) S.uid = uid();
-    if (isFirstLogin) {
-      S.consent = { accepted: true, d: k, v: '3.0' };
-      ui.onboarding = true;
-      ui.obStep = 'per';
-      nav.tab = 'per';
-    } else {
-      ui.onboarding = false;
-      nav.tab = 'hoy';
-    }
-    save('user_profile', S.uid); render(); return;
-  }
-  else if (t == 'cloud-auth') {
+  if (t == 'cloud-auth') {
     const mode = (e.submitter && e.submitter.dataset && e.submitter.dataset.mode) || 'login';
     const msgEl = f.querySelector('#cloud-auth-msg');
+    const inModal = !!$('.ov');
     if (msgEl) msgEl.textContent = 'Conectando...';
     authSession(mode, { email: d.email, password: d.password }).then(async res => {
       if (!res.ok) {
-        if (msgEl) msgEl.textContent = res.offline ? 'Sin conexión o backend no disponible. Puedes continuar en modo local.' : res.error;
+        if (msgEl) msgEl.textContent = res.offline ? 'Sin conexión o backend no disponible. Puedes usar el modo local.' : res.error;
         return;
       }
-      const syncRes = await syncState();
-      if (!S.user) {
-        const isFirstLogin = !(S.consent && S.consent.accepted);
-        S.user = (d.email || '').split('@')[0] || 'atleta';
-        S.updatedAt = Date.now();
-        if (isFirstLogin) {
-          S.consent = { accepted: true, d: today(), v: '3.0' };
+      const isFirstLogin = !(S.consent && S.consent.accepted);
+      if (isFirstLogin) S.consent = { accepted: true, d: today(), v: '3.0' };
+      S.sessionActive = true;
+      if (!inModal) {
+        if (mode === 'register' || isFirstLogin) {
           ui.onboarding = true;
           ui.obStep = 'per';
           nav.tab = 'per';
@@ -379,9 +385,10 @@ document.addEventListener('submit', e => {
           ui.onboarding = false;
           nav.tab = 'hoy';
         }
-        save('user_profile', S.uid);
       }
-      if ($('.ov')) openSettingsSheet();
+      persistLocal();
+      const syncRes = await syncState();
+      if (inModal && $('.ov')) openSettingsSheet();
       render();
       const sMsg = $('#cloud-sync-msg');
       if (sMsg && syncRes.ok) sMsg.textContent = `✓ Cuenta vinculada y sincronizada (${syncRes.syncedCount} ops).`;
@@ -409,7 +416,16 @@ document.addEventListener('submit', e => {
     S.partner.updatedAt = now;
     save('partner_link', linkId); render(); return;
   }
-  else if (t == 'profile') { S.age = +d.age || 30; S.h = +d.h || null; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
+  else if (t == 'profile') {
+    const nameVal = typeof d.name === 'string' ? d.name.trim() : '';
+    if (nameVal) S.user = nameVal;
+    S.age = +d.age || 30;
+    if (d.h !== '' && d.h != null) S.h = +d.h || null;
+    S.updatedAt = now;
+    save('user_profile', S.uid, 'upsert');
+    render();
+    return;
+  }
   else if (t == 'photo') {
     const fl = f.pic.files[0]; if (!fl) return;
     compressPhoto(fl, src => {

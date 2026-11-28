@@ -1,6 +1,6 @@
 import {
   $, esc, uid, nz, ic, pad, key, wd, today, fmt, DN, MON3, DNL,
-  S, isAlive, uLbl, toU, nav, draft, ui, routinesOn, eatenOf, calcNeeds, imc, pr, mp
+  S, isAlive, displayName, uLbl, toU, nav, draft, ui, routinesOn, eatenOf, calcNeeds, imc, pr, mp
 } from './state.js';
 import { MUSCLES, EXL, getExMeta, MM_ASSETS } from './catalog.js';
 import {
@@ -75,7 +75,7 @@ export function getUserContextSummary() {
   const w = S.w[S.w.length - 1], m = S.m[S.m.length - 1], needs = calcNeeds();
   const prList = Object.values(getPRMap()).slice(0, 5).map(p => `${p.name}: ${p.kg}kg×${p.reps}`).join(', ');
   return {
-    name: S.user || 'Atleta',
+    name: displayName(),
     sex: S.sex === 'f' ? 'Mujer' : 'Hombre',
     age: S.age || 30,
     weight: w ? w.v + ' kg' : 'No registrado',
@@ -416,29 +416,40 @@ export function openRecipesSheet() {
 export function openSettingsSheet() {
   const cfg = S.cfg || { theme: 'auto', unit: 'kg' };
   const pendingCount = (S.syncQueue || []).filter(q => q.status === 'pending').length;
-  const lastSyncTxt = S.lastSyncAt ? new Date(S.lastSyncAt).toLocaleString('es') : 'Nunca';
+  const syncStatusTxt = pendingCount === 0
+    ? 'Todo sincronizado'
+    : `${pendingCount} ${pendingCount === 1 ? 'cambio pendiente' : 'cambios pendientes'}`;
+  const lastSyncTxt = S.lastSyncAt ? ` · Última sync: ${new Date(S.lastSyncAt).toLocaleString('es')}` : '';
+
   const cloudBlock = S.account
-    ? `<div style="background:var(--bg);border:1px solid var(--hi-mid);border-radius:14px;padding:10px 12px;margin-bottom:8px">
+    ? `<div style="background:var(--bg);border:1px solid var(--hi-mid);border-radius:14px;padding:12px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <div><b style="font-size:13px">☁️ ${esc(S.account.email)}</b><br><span class="mut" style="font-size:11px;margin:0">Última sync: ${esc(lastSyncTxt)} · ${pendingCount} pendientes</span></div>
-          <button type="button" class="btn sm g" data-a="cloud-logout">Salir</button>
+          <div><b style="font-size:13px">☁️ ${esc(S.account.email)}</b><br><span class="mut" style="font-size:11px;margin:0">${esc(syncStatusTxt)}${esc(lastSyncTxt)}</span></div>
+          <button type="button" class="btn sm g" data-a="cloud-logout">Desconectar</button>
         </div>
         <button type="button" class="btn sm" style="width:100%;margin-top:8px" data-a="sync-now">Sincronizar ahora</button>
         <p class="mut" id="cloud-sync-msg" style="font-size:11px;margin:6px 0 0"></p>
       </div>`
-    : `<details style="background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:8px 12px;margin-bottom:8px">
-        <summary style="font-weight:700;font-size:13px;padding:4px 0">☁️ Vincular cuenta en la nube (opcional)</summary>
-        <p class="mut" style="font-size:11px;margin:4px 0 8px">Sincroniza tus rutinas, comidas y récords con Cloudflare D1. Tus fotos permanecen locales.</p>
-        <form data-f="cloud-auth">
-          <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico">
-          <input name="password" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" style="margin-top:6px">
-          <div class="fl" style="margin-top:8px">
-            <button type="submit" class="btn sm" data-mode="login">Iniciar sesión</button>
-            <button type="submit" class="btn sm g" data-mode="register">Crear cuenta</button>
-          </div>
-          <p class="mut" id="cloud-auth-msg" style="font-size:11px;margin:4px 0 0"></p>
-        </form>
-      </details>`;
+    : `<div style="background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:12px;margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+          <div><b style="font-size:13px">📱 Modo local</b><br><span class="mut" style="font-size:11px;margin:0">${esc(syncStatusTxt)}</span></div>
+          <button type="button" class="btn sm g" data-a="sync-now">Sincronizar ahora</button>
+        </div>
+        <p class="mut" id="cloud-sync-msg" style="font-size:11px;margin:0 0 8px"></p>
+        <details style="border-top:1px solid var(--ln);padding-top:6px">
+          <summary style="font-weight:700;font-size:13px;padding:4px 0;color:var(--hi)">☁️ Vincular cuenta en la nube</summary>
+          <p class="mut" style="font-size:11px;margin:4px 0 8px">Sincroniza tus rutinas, comidas y récords entre dispositivos. Tus fotos permanecen locales.</p>
+          <form data-f="cloud-auth">
+            <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico">
+            <input name="password" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" style="margin-top:6px">
+            <div class="fl" style="margin-top:8px">
+              <button type="submit" class="btn sm" data-mode="login">Iniciar sesión</button>
+              <button type="submit" class="btn sm g" data-mode="register">Crear cuenta</button>
+            </div>
+            <p class="mut" id="cloud-auth-msg" style="font-size:11px;margin:4px 0 0"></p>
+          </form>
+        </details>
+      </div>`;
 
   openSheet(`
     <h2 style="margin-bottom:4px">Ajustes</h2>
@@ -454,7 +465,7 @@ export function openSettingsSheet() {
       <button type="button" class="btn g ${cfg.unit === 'kg' ? 'on' : ''}" data-a="cfg-unit" data-v="kg">Kilogramos (kg)</button>
       <button type="button" class="btn g ${cfg.unit === 'lb' ? 'on' : ''}" data-a="cfg-unit" data-v="lb">Libras (lb)</button>
     </div>
-    <h3>Cuenta y nube (Cloudflare D1)</h3>
+    <h3>Sincronización en la nube</h3>
     ${cloudBlock}
     <h3>Datos y respaldo</h3>
     <div class="fl">
@@ -462,7 +473,6 @@ export function openSettingsSheet() {
       <label class="btn g" style="display:flex;align-items:center;justify-content:center;cursor:pointer">Importar JSON<input type="file" accept=".json,application/json" data-a="import-json" style="display:none"></label>
     </div>
     <p class="mut" style="font-size:12px;margin-top:6px">Descarga una copia de seguridad de tus rutinas, comidas, medidas y récords.</p>
-    <button type="button" class="btn sm g" style="width:100%;margin-top:6px" data-a="view-d1">Ver arquitectura y esquema SQL Cloudflare D1 (${pendingCount} cambios en cola)</button>
     <button type="button" class="btn g" style="width:100%;margin-top:10px" data-a="close">Cerrar</button>
   `, 'Ajustes de la aplicación');
 }
@@ -754,37 +764,24 @@ export function login() {
   const hasConsent = !!(S.consent && S.consent.accepted);
   return `<main style="padding-top:44px">${logo(72)}<h1 style="margin-top:14px">iam-futur<span style="color:var(--hi)">.me</span></h1><p class="mut">Entrena. Registra. Nútrete.</p>
   <section class="card">
-    <form data-f="login">
-      <input name="u" required placeholder="¿Cómo te llamas?" aria-label="Tu nombre">
-      <div class="fl" style="margin-top:10px">
-        <select name="sex" aria-label="Perfil fisiológico"><option value="m">Hombre</option><option value="f">Mujer</option></select>
-        <input name="age" type="number" inputmode="numeric" placeholder="Edad (años)" value="30" aria-label="Edad">
-      </div>
+    <form data-f="cloud-auth">
+      <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico" autocomplete="email">
+      <input name="password" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" autocomplete="current-password" style="margin-top:10px">
       ${!hasConsent ? `
         <div style="background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:12px;margin-top:12px">
           <b style="font-size:13px;display:block;margin-bottom:4px">🔒 Privacidad y consentimiento de datos</b>
           <p class="mut" style="font-size:12px;margin:0 0 8px">Tus entrenamientos, medidas y fotos se almacenan localmente en tu dispositivo (y en tu cuenta privada cuando actives sincronización). No vendemos ni compartimos tus datos con terceros.</p>
           <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer">
-            <input type="checkbox" name="consent" required style="width:20px;height:20px;margin-top:1px;flex:0 0 auto">
+            <input id="login-consent" type="checkbox" name="consent" required style="width:20px;height:20px;margin-top:1px;flex:0 0 auto">
             <span>Acepto el tratamiento local/privado de mis datos físicos y el uso de asistentes IA bajo mi solicitud.</span>
           </label>
         </div>
       ` : `<p class="mut" style="margin:10px 0 0;font-size:12px">✓ Consentimiento registrado (${esc(S.consent.d)})</p>`}
-      <button class="btn" style="margin-top:12px;width:100%">Entrar</button>
+      <p class="mut" id="cloud-auth-msg" style="font-size:12px;margin:8px 0 0"></p>
+      <button type="submit" class="btn" data-mode="login" style="margin-top:12px;width:100%">Iniciar sesión</button>
+      <button type="submit" class="btn g" data-mode="register" style="margin-top:8px;width:100%">Crear cuenta</button>
     </form>
-    <details style="margin-top:14px;border-top:1px solid var(--ln);padding-top:8px">
-      <summary style="font-size:13px;font-weight:700;color:var(--hi)">☁️ Iniciar sesión o vincular cuenta en la nube (opcional)</summary>
-      <p class="mut" style="font-size:12px;margin:4px 0 8px">Si tienes conexión, vincula tu cuenta para sincronizar en Cloudflare D1. También puedes usar la app 100% local sin cuenta.</p>
-      <form data-f="cloud-auth">
-        <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico">
-        <input name="password" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" style="margin-top:8px">
-        <div class="fl" style="margin-top:8px">
-          <button type="submit" class="btn sm" data-mode="login">Iniciar sesión</button>
-          <button type="submit" class="btn sm g" data-mode="register">Crear cuenta</button>
-        </div>
-        <p class="mut" id="cloud-auth-msg" style="font-size:12px;margin:4px 0 0"></p>
-      </form>
-    </details>
+    <button type="button" class="lk" data-a="local-enter" style="display:block;margin:12px auto 0;font-size:13px;color:var(--mut);text-align:center">Usar sin cuenta (solo en este dispositivo)</button>
   </section></main>`;
 }
 
@@ -808,7 +805,7 @@ export function hoy() {
       <p class="mut" style="margin:4px 0 8px">${esc(wod.title)} · Volumen equipo: <b>${stPt.teamKg.toLocaleString()} kg</b></p>
       <div class="bar"><i style="width:${pctWod}%;background:var(--pt)"></i></div>
       <div class="fl" style="margin-top:10px">
-        <button type="button" class="btn sm" data-a="wod-add" data-w="a">+10 ${esc(S.user)} (${wod.a || 0})</button>
+        <button type="button" class="btn sm" data-a="wod-add" data-w="a">+10 ${esc(displayName())} (${wod.a || 0})</button>
         <button type="button" class="btn sm" style="background:var(--pt);color:#101828" data-a="wod-add" data-w="b">+10 ${esc(pt.name)} (${wod.b || 0})</button>
         <button type="button" class="btn sm g" style="flex:0 0 42px;min-width:42px" data-a="wod-rst" aria-label="Reiniciar reto">↺</button>
       </div>
@@ -828,7 +825,7 @@ export function hoy() {
     <button type="button" class="btn" style="width:100%" data-a="go-nut-tour">Ir a Nutrición →</button>
   </div>` : '';
 
-  return `<h1>Hola, ${esc(S.user)}</h1><p class="mut">${fmt(k, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+  return `<h1>Hola, ${esc(displayName())}</h1><p class="mut">${fmt(k, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
   ${hoyWorkoutGuide}
   <section class="card ${pt ? 'pt-card' : ''}">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -856,7 +853,7 @@ export function hoy() {
         <span class="mut" style="margin:0;font-weight:700">${doneSets}/${totalSets} series</span>
       </div>
       ${isShared ? `<div class="turn-sw">
-        <button type="button" class="${ui.turn !== 'B' ? 'on-a' : ''}" data-a="pt-turn" data-t="A">● ${esc(S.user)} (${statesA.reduce((a, s) => a + s.done.filter(Boolean).length, 0)}/${statesA.reduce((a, s) => a + s.sCount, 0)})</button>
+        <button type="button" class="${ui.turn !== 'B' ? 'on-a' : ''}" data-a="pt-turn" data-t="A">● ${esc(displayName())} (${statesA.reduce((a, s) => a + s.done.filter(Boolean).length, 0)}/${statesA.reduce((a, s) => a + s.sCount, 0)})</button>
         <button type="button" class="${ui.turn === 'B' ? 'on-b' : ''}" data-a="pt-turn" data-t="B">● ${esc(pt.name)} (${statesB.reduce((a, s) => a + s.done.filter(Boolean).length, 0)}/${statesB.reduce((a, s) => a + s.sCount, 0)})</button>
       </div>` : `<p class="mut" style="margin:0 0 6px;font-size:12px">Toca cualquier anillo para entrenar en orden o rotar en circuito:</p>`}
       <div class="rings-wrap">${r.ex.map((e, i) => renderRadialRing(e, statesA[i], i === actIx, isShared ? statesB[i] : null, isTurnB)).join('')}</div>
@@ -1081,24 +1078,28 @@ export function per() {
     <div class="cmp-box"><img src="${photos[0].src}" alt="Actual"><div class="mut" style="font-size:11px;margin:4px 0">Actual · ${photos[0].d}</div></div>
   </div>` : '';
 
+  const dName = displayName();
   const obBanner = ui.onboarding ? `<section class="card" style="border:2px solid var(--hi);background:var(--hi-soft)">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <h2 style="margin:0;color:var(--hi)">👋 ¡Bienvenido, ${esc(S.user)}!</h2>
+      <h2 style="margin:0;color:var(--hi)">👋 ¡Bienvenido, ${esc(dName)}!</h2>
       <span class="pr-pill" style="margin:0">Guía rápida</span>
     </div>
-    <p style="font-size:13px;margin:6px 0 0;line-height:1.45">Antes de entrenar, tómate un minuto para conocer tu espacio <b>Personal</b>: aquí puedes registrar tu <b>altura, peso, metas y medidas</b> a tu propio ritmo para que la app calcule tus calorías ideales. No tienes que llenar todo ahora, pero mientras más completo esté, más precisas serán tus métricas.</p>
+    <p style="font-size:13px;margin:6px 0 0;line-height:1.45">Antes de entrenar, tómate un minuto para conocer tu espacio <b>Personal</b>: aquí puedes registrar tu <b>nombre, sexo, edad, altura, peso y metas</b> a tu propio ritmo para que la app calcule tus calorías ideales. No tienes que llenar todo ahora, pero mientras más completo esté, más precisas serán tus métricas.</p>
   </section>` : '';
 
-  return `<h1>Personal</h1><p class="mut">${esc(S.user)} · ${S.sex === 'f' ? 'Mujer' : 'Hombre'}</p>${obBanner}
+  return `<h1>Personal</h1><p class="mut">${esc(dName)} · ${S.sex === 'f' ? 'Mujer' : 'Hombre'}</p>${obBanner}
   <section class="card"><h2>Perfil y cálculo metabólico</h2>
     <div class="dys" style="margin-bottom:8px">
       <button type="button" class="btn g ${S.sex !== 'f' ? 'on' : ''}" data-a="set-sex" data-v="m">♂ Hombre</button>
       <button type="button" class="btn g ${S.sex === 'f' ? 'on' : ''}" data-a="set-sex" data-v="f">♀ Mujer</button>
     </div>
-    <form data-f="profile" class="fl">
-      <input name="age" type="number" inputmode="numeric" required placeholder="Edad (años)" value="${S.age || 30}" aria-label="Edad en años">
-      <input name="h" type="number" inputmode="numeric" required placeholder="Altura (cm)" value="${S.h || ''}" aria-label="Altura en cm">
-      <button class="btn g">Actualizar</button>
+    <form data-f="profile">
+      <input name="name" placeholder="Tu nombre" value="${esc(S.user || '')}" aria-label="Tu nombre">
+      <div class="fl">
+        <input name="age" type="number" inputmode="numeric" required placeholder="Edad (años)" value="${S.age || 30}" aria-label="Edad en años">
+        <input name="h" type="number" inputmode="numeric" placeholder="Altura (cm)" value="${S.h || ''}" aria-label="Altura en cm">
+      </div>
+      <button class="btn g" style="width:100%">Guardar perfil</button>
     </form>
     ${needs ? `<div style="background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin-top:8px;font-size:13px">
       <div>Metabolismo basal (${needs.isF ? 'Mujer' : 'Hombre'}): <b>${needs.bmr} kcal</b> · Mantenimiento: <b>${needs.tdee} kcal</b></div>
@@ -1142,7 +1143,7 @@ export function per() {
       const pt = S.partner.link, stPt = evalPartnerStats(), un = new Set((S.partner.badges || []).map(b => b.code));
       const goalSes = (pt.months || 1) * 12, pct = Math.min(100, Math.round(stPt.sessions / goalSes * 100));
       return `<div class="row" style="border-top:0;padding-top:0">
-        <div><b>${esc(S.user)} & ${esc(pt.name)}</b><br><span class="mut">Código D1: <b>${esc(pt.code)}</b> · ${pt.months} mes(es)</span></div>
+        <div><b>${esc(dName)} & ${esc(pt.name)}</b><br><span class="mut">Código D1: <b>${esc(pt.code)}</b> · ${pt.months} mes(es)</span></div>
         <button type="button" class="btn sm g" data-a="pt-unlink">Desvincular</button>
       </div>
       <div class="bar"><i style="width:${pct}%;background:var(--pt)"></i></div>
@@ -1242,7 +1243,7 @@ function scrollHeatmapsRight() {
 
 export function render() {
   const a = $('#app');
-  if (!S.user) { a.innerHTML = login(); return; }
+  if (!S.sessionActive && !S.account) { a.innerHTML = login(); return; }
   const views = { hoy, nut, ej, per, his };
   a.innerHTML = `<main>${views[nav.tab]()}</main><nav><div>${TABS.map(t => t[2] === 'FAB'
     ? `<button data-a="tab" data-t="${t[0]}" class="nav-fab ${nav.tab == t[0] ? 'on' : ''}" aria-label="${t[1]}"><span class="fab-orb">${fabLogo()}</span>${t[1]}</button>`
