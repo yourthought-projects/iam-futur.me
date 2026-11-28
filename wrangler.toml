@@ -1,0 +1,15 @@
+# Cloudflare Pages + D1 configuration template for iam-futur.me
+# 1. Create D1 database:   npx wrangler d1 create iam-futur-db
+# 2. Paste the returned database_id below (do NOT commit real secrets).
+# 3. Apply schema locally: npx wrangler d1 execute iam-futur-db --local --file=./schema.sql
+# 4. Run locally:          npx wrangler pages dev . --d1 DB=iam-futur-db
+
+name = "iam-futur-me"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "."
+
+[[d1_databases]]
+binding = "DB"
+database_name = "iam-futur-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+

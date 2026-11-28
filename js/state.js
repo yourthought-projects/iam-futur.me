@@ -57,6 +57,7 @@ export function normalizeState(state = S) {
   if (!state.uid) state.uid = uid();
   if (!state.updatedAt) state.updatedAt = now;
   if (state.lastSyncAt === undefined || state.lastSyncAt === 0) state.lastSyncAt = null;
+  if (state.account === undefined) state.account = null;
   if (!state.cfg) state.cfg = { theme: 'auto', unit: 'kg' };
   if (!state.meta) state.meta = { n: '', o: [] };
   if (!Array.isArray(state.meta.o)) state.meta.o = [];
@@ -130,6 +131,7 @@ export const S = normalizeState(Object.assign({
   uid: uid(),
   updatedAt: Date.now(),
   lastSyncAt: null,
+  account: null,
   user: null,
   sex: 'm',
   age: 30,
@@ -180,40 +182,44 @@ export function recordTombstone(entity, refId, itemId = refId) {
 }
 
 /** Builds sync payload for Cloudflare D1 excluding Base64 progress photos. */
-export const buildD1Payload = () => ({
-  v: S.v,
-  lastSyncAt: S.lastSyncAt ?? null,
-  user: {
-    id: S.uid,
-    name: S.user,
-    sex: S.sex,
-    age: S.age,
-    height: S.h,
-    goal: S.goal,
-    macros: S.macros,
-    plan: S.plan,
-    metaName: S.meta && S.meta.n ? S.meta.n : '',
-    updatedAt: S.updatedAt || Date.now()
-  },
-  routines: S.r,
-  sets: S.sets,
-  meals: S.meals,
-  body: { w: S.w, m: S.m },
-  notes: S.n,
-  goals: S.meta ? S.meta.o : [],
-  customPlans: S.customPlans,
-  customExercises: S.cx,
-  partner: {
-    link: S.partner.link,
-    sharedRid: S.partner.sharedRid,
-    bSets: S.partner.bSets,
-    badges: S.partner.badges,
-    wod: S.partner.wod,
-    updatedAt: S.partner.updatedAt || Date.now()
-  },
-  tombstones: S.tombstones || [],
-  queue: (S.syncQueue || []).filter(q => q.status === 'pending')
-});
+export const buildD1Payload = () => {
+  const pendingQueue = (S.syncQueue || []).filter(q => q.status === 'pending');
+  return {
+    v: S.v,
+    lastSyncAt: S.lastSyncAt ?? null,
+    user: {
+      id: S.uid,
+      name: S.user,
+      sex: S.sex,
+      age: S.age,
+      height: S.h,
+      goal: S.goal,
+      macros: S.macros,
+      plan: S.plan,
+      metaName: S.meta && S.meta.n ? S.meta.n : '',
+      updatedAt: S.updatedAt || Date.now()
+    },
+    routines: S.r,
+    sets: S.sets,
+    meals: S.meals,
+    body: { w: S.w, m: S.m },
+    notes: S.n,
+    goals: S.meta ? S.meta.o : [],
+    customPlans: S.customPlans,
+    customExercises: (S.cx || []).map(({ i, ...rest }) => rest),
+    partner: {
+      link: S.partner.link,
+      sharedRid: S.partner.sharedRid,
+      bSets: S.partner.bSets,
+      badges: S.partner.badges,
+      wod: S.partner.wod,
+      updatedAt: S.partner.updatedAt || Date.now()
+    },
+    tombstones: S.tombstones || [],
+    syncQueue: pendingQueue,
+    queue: pendingQueue
+  };
+};
 
 const SYNC_QUEUE_MAX = 300;
 
@@ -241,23 +247,30 @@ export const save = (entity = 'state', refId = 'global', action = 'upsert') => {
 };
 
 function mergeArrayLWW(localArr, remoteArr, entityName, tombMap) {
-  if (!Array.isArray(remoteArr)) return localArr;
   const byId = new Map();
-  (localArr || []).forEach(item => { if (item && item.id) byId.set(String(item.id), item); });
-  remoteArr.forEach(rItem => {
-    if (!rItem || !rItem.id) return;
-    const id = String(rItem.id);
+  (localArr || []).forEach(item => {
+    if (!item || !item.id) return;
+    const id = String(item.id);
     const tombTs = tombMap.get(`${entityName}:${id}`) || 0;
-    const rTs = rItem.updatedAt || 0;
-    if (rItem.deletedAt && rItem.deletedAt >= rTs) {
-      recordTombstone(entityName, id);
-      byId.delete(id);
-      return;
-    }
-    if (tombTs >= rTs) return;
-    const lItem = byId.get(id);
-    if (!lItem || rTs > (lItem.updatedAt || 0)) byId.set(id, rItem);
+    if (tombTs >= (item.updatedAt || 0)) return;
+    byId.set(id, item);
   });
+  if (Array.isArray(remoteArr)) {
+    remoteArr.forEach(rItem => {
+      if (!rItem || !rItem.id) return;
+      const id = String(rItem.id);
+      const tombTs = tombMap.get(`${entityName}:${id}`) || 0;
+      const rTs = rItem.updatedAt || 0;
+      if (rItem.deletedAt && rItem.deletedAt >= rTs) {
+        recordTombstone(entityName, id);
+        byId.delete(id);
+        return;
+      }
+      if (tombTs >= rTs) return;
+      const lItem = byId.get(id);
+      if (!lItem || rTs > (lItem.updatedAt || 0)) byId.set(id, rItem);
+    });
+  }
   return Array.from(byId.values());
 }
 
@@ -289,12 +302,40 @@ function mergeSetsMapLWW(localMap, remoteMap, entityName, tombMap) {
   return out;
 }
 
+export async function authSession(action, creds = {}, endpoint = '/api/auth/session') {
+  try {
+    const isCheck = action === 'check';
+    const res = await fetch(endpoint, {
+      method: isCheck ? 'GET' : 'POST',
+      credentials: 'same-origin',
+      headers: isCheck ? undefined : { 'Content-Type': 'application/json' },
+      body: isCheck ? undefined : JSON.stringify({ action, localUserId: S.uid, ...creds })
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.ok) {
+      return { ok: false, offline: false, status: res.status, error: (data && data.error) || 'No se pudo autenticar.' };
+    }
+    if (data.authenticated && data.user) {
+      S.uid = data.user.userId || S.uid;
+      S.account = { email: data.user.email, userId: S.uid, connectedAt: Date.now() };
+      persistLocal();
+    } else if (action === 'logout' || (isCheck && data.authenticated === false)) {
+      S.account = null;
+      persistLocal();
+    }
+    return { ok: true, authenticated: !!data.authenticated, user: data.user || null };
+  } catch (err) {
+    return { ok: false, offline: true, error: err && err.message ? err.message : 'Sin conexión' };
+  }
+}
+
 export async function syncState(endpoint = '/api/sync') {
   const payload = buildD1Payload();
   const sentOpIds = new Set(payload.queue.map(q => q.opId));
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
@@ -302,14 +343,16 @@ export async function syncState(endpoint = '/api/sync') {
       return { ok: false, offline: false, status: res.status, pending: payload.queue.length };
     }
     const remote = await res.json();
-    if (!remote || typeof remote !== 'object') {
+    if (!remote || typeof remote !== 'object' || remote.ok === false) {
       return { ok: false, offline: false, status: res.status, pending: payload.queue.length };
     }
 
+    const src = remote.changes && typeof remote.changes === 'object' ? remote.changes : remote;
+
     const tombMap = new Map();
     (S.tombstones || []).forEach(t => tombMap.set(`${t.entity}:${t.refId || t.id}`, t.deletedAt || 0));
-    if (Array.isArray(remote.tombstones)) {
-      remote.tombstones.forEach(t => {
+    if (Array.isArray(src.tombstones)) {
+      src.tombstones.forEach(t => {
         if (!t || !t.entity || (!t.refId && !t.id)) return;
         const ref = String(t.refId || t.id);
         const k = `${t.entity}:${ref}`;
@@ -321,46 +364,49 @@ export async function syncState(endpoint = '/api/sync') {
       });
     }
 
-    if (remote.user && (remote.user.updatedAt || 0) > (S.updatedAt || 0)) {
-      if (remote.user.name != null) S.user = remote.user.name;
-      if (remote.user.sex) S.sex = remote.user.sex;
-      if (remote.user.age != null) S.age = remote.user.age;
-      if (remote.user.height !== undefined) S.h = remote.user.height;
-      if (remote.user.goal != null) S.goal = remote.user.goal;
-      if (remote.user.macros) S.macros = remote.user.macros;
-      if (remote.user.plan !== undefined) S.plan = remote.user.plan;
-      if (remote.user.metaName != null) S.meta.n = remote.user.metaName;
-      S.updatedAt = remote.user.updatedAt;
+    if (src.user && (src.user.updatedAt || 0) > (S.updatedAt || 0)) {
+      if (src.user.name != null) S.user = src.user.name;
+      if (src.user.sex) S.sex = src.user.sex;
+      if (src.user.age != null) S.age = src.user.age;
+      if (src.user.height !== undefined) S.h = src.user.height;
+      if (src.user.goal != null) S.goal = src.user.goal;
+      if (src.user.macros) S.macros = src.user.macros;
+      if (src.user.plan !== undefined) S.plan = src.user.plan;
+      if (src.user.metaName != null) S.meta.n = src.user.metaName;
+      S.updatedAt = src.user.updatedAt;
     }
 
-    S.r = mergeArrayLWW(S.r, remote.routines, 'routine', tombMap);
-    S.n = mergeArrayLWW(S.n, remote.notes, 'note', tombMap);
-    S.cx = mergeArrayLWW(S.cx, remote.customExercises, 'custom_exercise', tombMap);
-    S.customPlans = mergeArrayLWW(S.customPlans, remote.customPlans, 'custom_plan', tombMap);
-    if (S.meta) S.meta.o = mergeArrayLWW(S.meta.o, remote.goals, 'goal_item', tombMap);
-    if (remote.body) {
-      S.w = mergeArrayLWW(S.w, remote.body.w, 'weight', tombMap);
-      S.m = mergeArrayLWW(S.m, remote.body.m, 'measure', tombMap);
+    S.r = mergeArrayLWW(S.r, src.routines, 'routine', tombMap);
+    S.n = mergeArrayLWW(S.n, src.notes, 'note', tombMap);
+    S.cx = mergeArrayLWW(S.cx, src.customExercises, 'custom_exercise', tombMap);
+    S.customPlans = mergeArrayLWW(S.customPlans, src.customPlans, 'custom_plan', tombMap);
+    if (S.meta) S.meta.o = mergeArrayLWW(S.meta.o, src.goals, 'goal_item', tombMap);
+    if (src.body) {
+      S.w = mergeArrayLWW(S.w, src.body.w, 'weight', tombMap);
+      S.m = mergeArrayLWW(S.m, src.body.m, 'measure', tombMap);
     }
-    S.meals = mergeDateArrayMapLWW(S.meals, remote.meals, 'meal', tombMap);
-    S.sets = mergeSetsMapLWW(S.sets, remote.sets, 'workout_set', tombMap);
+    S.meals = mergeDateArrayMapLWW(S.meals, src.meals, 'meal', tombMap);
+    S.sets = mergeSetsMapLWW(S.sets, src.sets, 'workout_set', tombMap);
 
-    if (remote.partner && (remote.partner.updatedAt || 0) > (S.partner.updatedAt || 0)) {
-      const linkTomb = tombMap.get(`partner_link:${remote.partner.link && remote.partner.link.id}`) || 0;
-      if (remote.partner.link && (remote.partner.link.updatedAt || 0) > linkTomb) {
-        S.partner.link = remote.partner.link;
-        S.partner.sharedRid = remote.partner.sharedRid;
-      } else if (!remote.partner.link) {
+    if (src.partner && (src.partner.updatedAt || 0) > (S.partner.updatedAt || 0)) {
+      const linkTomb = tombMap.get(`partner_link:${src.partner.link && src.partner.link.id}`) || 0;
+      if (src.partner.link && (src.partner.link.updatedAt || 0) > linkTomb) {
+        S.partner.link = src.partner.link;
+        S.partner.sharedRid = src.partner.sharedRid;
+      } else if (!src.partner.link) {
         S.partner.link = null;
         S.partner.sharedRid = null;
       }
-      if (remote.partner.wod) S.partner.wod = remote.partner.wod;
-      if (Array.isArray(remote.partner.badges)) S.partner.badges = remote.partner.badges;
-      S.partner.bSets = mergeSetsMapLWW(S.partner.bSets, remote.partner.bSets, 'partner_set', tombMap);
-      S.partner.updatedAt = remote.partner.updatedAt;
+      if (src.partner.wod) S.partner.wod = src.partner.wod;
+      if (Array.isArray(src.partner.badges)) S.partner.badges = src.partner.badges;
+      S.partner.bSets = mergeSetsMapLWW(S.partner.bSets, src.partner.bSets, 'partner_set', tombMap);
+      S.partner.updatedAt = src.partner.updatedAt;
     }
 
-    const ackSet = Array.isArray(remote.ackedOpIds) ? new Set(remote.ackedOpIds) : sentOpIds;
+    const ackIds = Array.isArray(remote.syncedOpIds)
+      ? remote.syncedOpIds
+      : (Array.isArray(remote.ackedOpIds) ? remote.ackedOpIds : null);
+    const ackSet = ackIds ? new Set(ackIds) : sentOpIds;
     let syncedCount = 0;
     S.syncQueue = (S.syncQueue || []).map(q => {
       if (q.status === 'pending' && ackSet.has(q.opId)) {

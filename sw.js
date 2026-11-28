@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v3.0.1';
+const CACHE_VERSION = 'v3.0.2';
 const CACHE_NAME = `iam-futur-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [
@@ -56,6 +56,11 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // Never cache API endpoints (/api/*)
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+    return;
+  }
 
   // Navigation requests: network-first with offline fallback to cached index.html
   if (request.mode === 'navigate') {

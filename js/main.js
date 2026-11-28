@@ -1,6 +1,6 @@
 import {
   $, esc, uid, key, wd, today, S, isAlive, normalizeState, applyTheme, save,
-  recordTombstone, buildD1Payload, syncState, fromU, uLbl, toU, nav, draft, ui,
+  recordTombstone, buildD1Payload, syncState, authSession, fromU, uLbl, toU, nav, draft, ui,
   eatenOf, calcNeeds
 } from './state.js';
 import { getSetState } from './analytics.js';
@@ -207,6 +207,28 @@ CREATE TABLE partner_sessions (id TEXT PRIMARY KEY, link_id TEXT, date TEXT, b_s
     if (n) { S.goal = +b.dataset.k; S.macros = { p: n.p, c: n.c, g: n.g }; S.updatedAt = now; nav.tab = 'nut'; save('user_profile', S.uid); render(); return; }
   }
   else if (a == 'open-settings') { openSettingsSheet(); return; }
+  else if (a == 'sync-now') {
+    const msgEl = $('#cloud-sync-msg');
+    if (msgEl) msgEl.textContent = 'Sincronizando...';
+    syncState().then(res => {
+      if (res.ok) {
+        if ($('.ov')) openSettingsSheet();
+        const m = $('#cloud-sync-msg');
+        if (m) m.textContent = `✓ Sincronizado (${res.syncedCount} ops confirmadas).`;
+        render();
+      } else if (msgEl) {
+        msgEl.textContent = res.offline ? 'Modo offline: cambios guardados en cola local.' : `No se pudo sincronizar (HTTP ${res.status || 0}).`;
+      }
+    });
+    return;
+  }
+  else if (a == 'cloud-logout') {
+    authSession('logout').then(() => {
+      if ($('.ov')) openSettingsSheet();
+      render();
+    });
+    return;
+  }
   else if (a == 'cfg-theme') { S.cfg = S.cfg || {}; S.cfg.theme = b.dataset.v; S.updatedAt = now; applyTheme(); save('user_cfg', S.uid); openSettingsSheet(); return; }
   else if (a == 'cfg-unit') { S.cfg = S.cfg || {}; S.cfg.unit = b.dataset.v; S.updatedAt = now; save('user_cfg', S.uid); openSettingsSheet(); render(); return; }
   else if (a == 'export-json') {
@@ -334,6 +356,38 @@ document.addEventListener('submit', e => {
     }
     save('user_profile', S.uid); render(); return;
   }
+  else if (t == 'cloud-auth') {
+    const mode = (e.submitter && e.submitter.dataset && e.submitter.dataset.mode) || 'login';
+    const msgEl = f.querySelector('#cloud-auth-msg');
+    if (msgEl) msgEl.textContent = 'Conectando...';
+    authSession(mode, { email: d.email, password: d.password }).then(async res => {
+      if (!res.ok) {
+        if (msgEl) msgEl.textContent = res.offline ? 'Sin conexión o backend no disponible. Puedes continuar en modo local.' : res.error;
+        return;
+      }
+      const syncRes = await syncState();
+      if (!S.user) {
+        const isFirstLogin = !(S.consent && S.consent.accepted);
+        S.user = (d.email || '').split('@')[0] || 'atleta';
+        S.updatedAt = Date.now();
+        if (isFirstLogin) {
+          S.consent = { accepted: true, d: today(), v: '3.0' };
+          ui.onboarding = true;
+          ui.obStep = 'per';
+          nav.tab = 'per';
+        } else {
+          ui.onboarding = false;
+          nav.tab = 'hoy';
+        }
+        save('user_profile', S.uid);
+      }
+      if ($('.ov')) openSettingsSheet();
+      render();
+      const sMsg = $('#cloud-sync-msg');
+      if (sMsg && syncRes.ok) sMsg.textContent = `✓ Cuenta vinculada y sincronizada (${syncRes.syncedCount} ops).`;
+    });
+    return;
+  }
   else if (t == 'ai-rut') {
     draftSmartRoutineFromAnswers(d);
     closeModals();
@@ -453,10 +507,15 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+window.addEventListener('online', () => {
+  if (S.account) syncState().then(res => { if (res.ok) render(); });
+});
+
 window.S = S;
 window.save = save;
 window.buildD1Payload = buildD1Payload;
 window.syncState = syncState;
-window.__IFM__ = { S, save, buildD1Payload, syncState, recordTombstone, normalizeState };
+window.authSession = authSession;
+window.__IFM__ = { S, save, buildD1Payload, syncState, authSession, recordTombstone, normalizeState };
 
 render();

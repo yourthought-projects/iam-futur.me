@@ -415,6 +415,31 @@ export function openRecipesSheet() {
 
 export function openSettingsSheet() {
   const cfg = S.cfg || { theme: 'auto', unit: 'kg' };
+  const pendingCount = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+  const lastSyncTxt = S.lastSyncAt ? new Date(S.lastSyncAt).toLocaleString('es') : 'Nunca';
+  const cloudBlock = S.account
+    ? `<div style="background:var(--bg);border:1px solid var(--hi-mid);border-radius:14px;padding:10px 12px;margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div><b style="font-size:13px">☁️ ${esc(S.account.email)}</b><br><span class="mut" style="font-size:11px;margin:0">Última sync: ${esc(lastSyncTxt)} · ${pendingCount} pendientes</span></div>
+          <button type="button" class="btn sm g" data-a="cloud-logout">Salir</button>
+        </div>
+        <button type="button" class="btn sm" style="width:100%;margin-top:8px" data-a="sync-now">Sincronizar ahora</button>
+        <p class="mut" id="cloud-sync-msg" style="font-size:11px;margin:6px 0 0"></p>
+      </div>`
+    : `<details style="background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:8px 12px;margin-bottom:8px">
+        <summary style="font-weight:700;font-size:13px;padding:4px 0">☁️ Vincular cuenta en la nube (opcional)</summary>
+        <p class="mut" style="font-size:11px;margin:4px 0 8px">Sincroniza tus rutinas, comidas y récords con Cloudflare D1. Tus fotos permanecen locales.</p>
+        <form data-f="cloud-auth">
+          <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico">
+          <input name="password" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" style="margin-top:6px">
+          <div class="fl" style="margin-top:8px">
+            <button type="submit" class="btn sm" data-mode="login">Iniciar sesión</button>
+            <button type="submit" class="btn sm g" data-mode="register">Crear cuenta</button>
+          </div>
+          <p class="mut" id="cloud-auth-msg" style="font-size:11px;margin:4px 0 0"></p>
+        </form>
+      </details>`;
+
   openSheet(`
     <h2 style="margin-bottom:4px">Ajustes</h2>
     <p class="mut" style="margin-top:0">Personaliza la apariencia, unidades y respaldos.</p>
@@ -429,13 +454,15 @@ export function openSettingsSheet() {
       <button type="button" class="btn g ${cfg.unit === 'kg' ? 'on' : ''}" data-a="cfg-unit" data-v="kg">Kilogramos (kg)</button>
       <button type="button" class="btn g ${cfg.unit === 'lb' ? 'on' : ''}" data-a="cfg-unit" data-v="lb">Libras (lb)</button>
     </div>
+    <h3>Cuenta y nube (Cloudflare D1)</h3>
+    ${cloudBlock}
     <h3>Datos y respaldo</h3>
     <div class="fl">
       <button type="button" class="btn" data-a="export-json">Exportar JSON</button>
       <label class="btn g" style="display:flex;align-items:center;justify-content:center;cursor:pointer">Importar JSON<input type="file" accept=".json,application/json" data-a="import-json" style="display:none"></label>
     </div>
     <p class="mut" style="font-size:12px;margin-top:6px">Descarga una copia de seguridad de tus rutinas, comidas, medidas y récords.</p>
-    <button type="button" class="btn sm g" style="width:100%;margin-top:6px" data-a="view-d1">Ver arquitectura y esquema SQL Cloudflare D1 (${(S.syncQueue || []).filter(q => q.status === 'pending').length} cambios en cola)</button>
+    <button type="button" class="btn sm g" style="width:100%;margin-top:6px" data-a="view-d1">Ver arquitectura y esquema SQL Cloudflare D1 (${pendingCount} cambios en cola)</button>
     <button type="button" class="btn g" style="width:100%;margin-top:10px" data-a="close">Cerrar</button>
   `, 'Ajustes de la aplicación');
 }
@@ -745,6 +772,19 @@ export function login() {
       ` : `<p class="mut" style="margin:10px 0 0;font-size:12px">✓ Consentimiento registrado (${esc(S.consent.d)})</p>`}
       <button class="btn" style="margin-top:12px;width:100%">Entrar</button>
     </form>
+    <details style="margin-top:14px;border-top:1px solid var(--ln);padding-top:8px">
+      <summary style="font-size:13px;font-weight:700;color:var(--hi)">☁️ Iniciar sesión o vincular cuenta en la nube (opcional)</summary>
+      <p class="mut" style="font-size:12px;margin:4px 0 8px">Si tienes conexión, vincula tu cuenta para sincronizar en Cloudflare D1. También puedes usar la app 100% local sin cuenta.</p>
+      <form data-f="cloud-auth">
+        <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico">
+        <input name="password" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" style="margin-top:8px">
+        <div class="fl" style="margin-top:8px">
+          <button type="submit" class="btn sm" data-mode="login">Iniciar sesión</button>
+          <button type="submit" class="btn sm g" data-mode="register">Crear cuenta</button>
+        </div>
+        <p class="mut" id="cloud-auth-msg" style="font-size:12px;margin:4px 0 0"></p>
+      </form>
+    </details>
   </section></main>`;
 }
 
