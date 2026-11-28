@@ -11,7 +11,7 @@
   "theme_color": "#101828",
   "icons": [
     {
-      "src": "icons/icon.svg",
+      "src": "icons/iam-futur-icono-oscuro.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

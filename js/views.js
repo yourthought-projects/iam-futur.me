@@ -9,7 +9,7 @@ import {
 
 export const aiRoutineIcon = () => `<svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><rect x="3" y="3" width="114" height="114" rx="28" fill="#101828" stroke="#B8F05A" stroke-opacity=".55" stroke-width="4"/><path d="M40 46V35a16 16 0 0 1 32 0v11" fill="none" stroke="#B8F05A" stroke-width="9" stroke-linecap="round"/><circle cx="56" cy="73" r="27" fill="#B8F05A"/><path d="M40 69a18 18 0 0 1 11-13" fill="none" stroke="#101828" stroke-opacity=".45" stroke-width="5" stroke-linecap="round"/><path d="M92 17l4.2 10.8L107 32l-10.8 4.2L92 47l-4.2-10.8L77 32l10.8-4.2Z" fill="#F4F1EA"/><path d="M100 50l2.4 5.6L108 58l-5.6 2.4L100 66l-2.4-5.6L92 58l5.6-2.4Z" fill="#B8F05A"/></svg>`;
 export const aiNutIcon = () => `<svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><rect x="3" y="3" width="114" height="114" rx="28" fill="#101828" stroke="#B8F05A" stroke-opacity=".55" stroke-width="4"/><path d="M56 42c-16-6-35 2-35 24 0 21 15 36 30 36 3.5 0 4.5-2 5-2s1.5 2 5 2c15 0 30-15 30-36 0-22-19-30-35-24z" fill="#B8F05A"/><path d="M56 41V27" stroke="#B8F05A" stroke-width="7" stroke-linecap="round"/><path d="M55 36c-14 0-21-9-21-19 11 0 21 6 21 19z" fill="#B8F05A"/><path d="M36 69a18 18 0 0 1 8-14" fill="none" stroke="#101828" stroke-opacity=".45" stroke-width="5" stroke-linecap="round"/><path d="M92 17l4.2 10.8L107 32l-10.8 4.2L92 47l-4.2-10.8L77 32l10.8-4.2Z" fill="#F4F1EA"/><path d="M100 50l2.4 5.6L108 58l-5.6 2.4L100 66l-2.4-5.6L92 58l5.6-2.4Z" fill="#B8F05A"/></svg>`;
-export const fabLogo = () => `<svg viewBox="0 0 120 120" aria-hidden="true"><rect x="24" y="72" width="16" height="26" rx="8" fill="#101828" opacity=".55"/><rect x="52" y="56" width="16" height="42" rx="8" fill="#101828" opacity=".8"/><rect x="80" y="40" width="16" height="58" rx="8" fill="#101828"/><circle cx="88" cy="24" r="9" fill="#101828"/></svg>`;
+export const fabLogo = () => `<img src="icons/iam-futur-icono-oscuro.svg" alt="" class="fab-ic-idle" aria-hidden="true"><img src="icons/iam-futur-icono-lima.svg" alt="" class="fab-ic-on" aria-hidden="true">`;
 export const logo = s => `<svg width="${s}" height="${s}" viewBox="0 0 120 120" role="img" aria-label="iam-futur.me"><rect width="120" height="120" rx="28" fill="#101828" stroke="#B8F05A" stroke-opacity=".35" stroke-width="3"/><rect x="24" y="72" width="16" height="26" rx="8" fill="#B8F05A" opacity=".55"/><rect x="52" y="56" width="16" height="42" rx="8" fill="#B8F05A" opacity=".8"/><rect x="80" y="40" width="16" height="58" rx="8" fill="#B8F05A"/><circle cx="88" cy="24" r="9" fill="#B8F05A"/></svg>`;
 const bar = e => `<div class="bar"><i style="width:${Math.min(100, e / S.goal * 100)}%"></i></div><p class="mut">${e} / ${S.goal} kcal</p>`;
 
@@ -762,7 +762,7 @@ function renderMuscleHeatmap() {
 // --- PANTALLAS ---
 export function login() {
   const hasConsent = !!(S.consent && S.consent.accepted);
-  return `<main style="padding-top:44px">${logo(72)}<h1 style="margin-top:14px">iam-futur<span style="color:var(--hi)">.me</span></h1><p class="mut">Entrena. Registra. Nútrete.</p>
+  return `<main style="padding-top:44px"><div class="brand-logo"><img src="icons/iam-futur-logo-claro.svg" alt="iam-futur.me" class="logo-light"><img src="icons/iam-futur-logo-oscuro.svg" alt="iam-futur.me" class="logo-dark"></div>
   <section class="card">
     <form data-f="cloud-auth">
       <input name="email" type="email" required placeholder="Correo electrónico" aria-label="Correo electrónico" autocomplete="email">

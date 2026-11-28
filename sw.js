@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v3.0.3';
+const CACHE_VERSION = 'v3.0.4';
 const CACHE_NAME = `iam-futur-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [
@@ -14,7 +14,11 @@ const PRECACHE_ASSETS = [
   './repdb_catalog.js',
   './icons/icon.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/iam-futur-icono-oscuro.svg',
+  './icons/iam-futur-icono-lima.svg',
+  './icons/iam-futur-logo-claro.svg',
+  './icons/iam-futur-logo-oscuro.svg'
 ];
 
 self.addEventListener('install', event => {

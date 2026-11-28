@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <rect width="120" height="120" rx="28" fill="#101828" stroke="#B8F05A" stroke-opacity=".35" stroke-width="3"/>
-  <rect x="24" y="72" width="16" height="26" rx="8" fill="#B8F05A" opacity=".55"/>
-  <rect x="52" y="56" width="16" height="42" rx="8" fill="#B8F05A" opacity=".8"/>
-  <rect x="80" y="40" width="16" height="58" rx="8" fill="#B8F05A"/>
-  <circle cx="88" cy="24" r="9" fill="#B8F05A"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="Símbolo de Iam-futur.me variante verde lima">
+  <rect width="120" height="120" rx="28" fill="#B8F05A"/>
+  <rect x="24" y="72" width="16" height="26" rx="8" fill="#101828" opacity="0.55"/>
+  <rect x="52" y="56" width="16" height="42" rx="8" fill="#101828" opacity="0.8"/>
+  <rect x="80" y="40" width="16" height="58" rx="8" fill="#101828"/>
+  <circle cx="88" cy="24" r="9" fill="#101828"/>
 </svg>
-

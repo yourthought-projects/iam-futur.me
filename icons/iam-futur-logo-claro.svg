@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="580" height="175" viewBox="0 0 580 175" role="img" aria-label="Logotipo completo iam-futur.me">
+  <g transform="translate(16, 10)">
+    <rect width="120" height="120" rx="28" fill="#101828"/>
+    <rect x="24" y="72" width="16" height="26" rx="8" fill="#B8F05A" opacity="0.55"/>
+    <rect x="52" y="56" width="16" height="42" rx="8" fill="#B8F05A" opacity="0.8"/>
+    <rect x="80" y="40" width="16" height="58" rx="8" fill="#B8F05A"/>
+    <circle cx="88" cy="24" r="9" fill="#B8F05A"/>
+  </g>
+  <text x="160" y="92" font-family="'Space Grotesk', system-ui, -apple-system, sans-serif" font-size="64" font-weight="700" letter-spacing="-2" fill="#101828">iam-futur<tspan fill="#2F7D1A">.me</tspan></text>
+  <text x="290" y="158" text-anchor="middle" font-family="'Space Grotesk', system-ui, -apple-system, sans-serif" font-size="20" font-weight="500" letter-spacing="1" fill="#4A5568">Entrena. Registra. Nútrete.</text>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="92" viewBox="0 0 320 92" role="img" aria-label="Logotipo oscuro iam-futur.me">
+  <rect width="320" height="92" rx="20" fill="#101828"/>
+  <g transform="translate(32, 22) scale(0.4)">
+    <rect width="120" height="120" rx="28" fill="#B8F05A"/>
+    <rect x="24" y="72" width="16" height="26" rx="8" fill="#101828" opacity="0.55"/>
+    <rect x="52" y="56" width="16" height="42" rx="8" fill="#101828" opacity="0.8"/>
+    <rect x="80" y="40" width="16" height="58" rx="8" fill="#101828"/>
+    <circle cx="88" cy="24" r="9" fill="#101828"/>
+  </g>
+  <text x="94" y="56" font-family="'Space Grotesk', system-ui, -apple-system, sans-serif" font-size="30" font-weight="700" letter-spacing="-1" fill="#FFFFFF">iam-futur<tspan fill="#B8F05A">.me</tspan></text>
+</svg>
