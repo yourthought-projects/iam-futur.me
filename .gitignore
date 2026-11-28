@@ -1,1 +1,5 @@
 repomix-output.md
+
+.wrangler/
+.env
+.env.*
