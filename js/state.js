@@ -15,14 +15,121 @@ export const DN = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 export const MON3 = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 export const DNL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
-const DEFAULT_PARTNER = () => ({ link: null, sharedRid: null, bSets: {}, badges: [], wod: { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0 } });
+const DEFAULT_PARTNER = () => ({
+  link: null,
+  sharedRid: null,
+  bSets: {},
+  badges: [],
+  wod: { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0, updatedAt: Date.now() },
+  updatedAt: Date.now()
+});
+
+export const isAlive = item => !!item && !item.deletedAt;
+
+function ensureCollectionMeta(arr, now) {
+  if (!Array.isArray(arr)) return [];
+  arr.forEach(item => {
+    if (!item || typeof item !== 'object') return;
+    if (!item.id) item.id = uid();
+    if (!item.updatedAt) item.updatedAt = now;
+  });
+  return arr;
+}
+
+function ensureDateMapMeta(map, now, isNestedObject = false) {
+  if (!map || typeof map !== 'object') return {};
+  Object.values(map).forEach(dayVal => {
+    if (isNestedObject && dayVal && typeof dayVal === 'object' && !Array.isArray(dayVal)) {
+      Object.entries(dayVal).forEach(([k, entry]) => {
+        if (!entry || typeof entry !== 'object') return;
+        if (!entry.id) entry.id = k;
+        if (!entry.updatedAt) entry.updatedAt = now;
+      });
+    } else if (Array.isArray(dayVal)) {
+      ensureCollectionMeta(dayVal, now);
+    }
+  });
+  return map;
+}
+
+export function normalizeState(state = S) {
+  const now = Date.now();
+  if (!state.uid) state.uid = uid();
+  if (!state.updatedAt) state.updatedAt = now;
+  if (state.lastSyncAt === undefined || state.lastSyncAt === 0) state.lastSyncAt = null;
+  if (!state.cfg) state.cfg = { theme: 'auto', unit: 'kg' };
+  if (!state.meta) state.meta = { n: '', o: [] };
+  if (!Array.isArray(state.meta.o)) state.meta.o = [];
+  if (!state.partner) state.partner = DEFAULT_PARTNER();
+  if (!state.partner.bSets) state.partner.bSets = {};
+  if (!Array.isArray(state.partner.badges)) state.partner.badges = [];
+  if (!state.partner.wod) state.partner.wod = { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0, updatedAt: now };
+  if (!state.partner.wod.updatedAt) state.partner.wod.updatedAt = now;
+  if (!state.partner.updatedAt) state.partner.updatedAt = now;
+  if (state.partner.link) {
+    if (!state.partner.link.id) state.partner.link.id = uid();
+    if (!state.partner.link.updatedAt) state.partner.link.updatedAt = now;
+  }
+  if (!Array.isArray(state.tombstones)) state.tombstones = [];
+  state.tombstones = state.tombstones
+    .filter(t => t && typeof t === 'object' && t.entity)
+    .map(t => {
+      const ref = String(t.refId || t.id || uid());
+      return { id: String(t.id || ref), entity: String(t.entity), refId: ref, deletedAt: t.deletedAt || now };
+    });
+
+  if (!Array.isArray(state.syncQueue)) state.syncQueue = [];
+  const normQueue = state.syncQueue
+    .filter(q => q && typeof q === 'object')
+    .map(q => ({
+      opId: q.opId || uid(),
+      entity: q.entity || 'state',
+      refId: String(q.refId ?? 'global'),
+      action: q.action || 'upsert',
+      ts: q.ts || now,
+      status: q.status || 'pending',
+      ...(q.syncedAt ? { syncedAt: q.syncedAt } : {})
+    }));
+  const seenPending = new Map();
+  const dedupedQueue = [];
+  normQueue.forEach(q => {
+    if (q.status === 'pending') {
+      const k = `${q.entity}:${q.refId}`;
+      const prevIdx = seenPending.get(k);
+      if (prevIdx !== undefined) {
+        if (q.ts >= dedupedQueue[prevIdx].ts) dedupedQueue[prevIdx] = q;
+      } else {
+        seenPending.set(k, dedupedQueue.length);
+        dedupedQueue.push(q);
+      }
+    } else {
+      dedupedQueue.push(q);
+    }
+  });
+  state.syncQueue = dedupedQueue;
+
+  state.r = ensureCollectionMeta(state.r, now);
+  state.cx = ensureCollectionMeta(state.cx, now);
+  state.w = ensureCollectionMeta(state.w, now);
+  state.m = ensureCollectionMeta(state.m, now);
+  state.n = ensureCollectionMeta(state.n, now);
+  state.photos = ensureCollectionMeta(state.photos, now);
+  state.customPlans = ensureCollectionMeta(state.customPlans, now);
+  state.meta.o = ensureCollectionMeta(state.meta.o, now);
+  state.meals = ensureDateMapMeta(state.meals, now, false);
+  state.sets = ensureDateMapMeta(state.sets, now, true);
+  state.partner.bSets = ensureDateMapMeta(state.partner.bSets, now, true);
+  return state;
+}
 
 let loaded = null;
 try { loaded = JSON.parse(localStorage.getItem('ifm')); } catch (e) {}
 
-export const S = Object.assign({
+export const S = normalizeState(Object.assign({
   v: '3.0',
   uid: uid(),
+  updatedAt: Date.now(),
+  lastSyncAt: null,
   user: null,
   sex: 'm',
   age: 30,
@@ -40,15 +147,12 @@ export const S = Object.assign({
   cx: [],
   sets: {},
   partner: DEFAULT_PARTNER(),
+  tombstones: [],
   syncQueue: [],
   plan: null,
   h: null,
   meta: { n: '', o: [] }
-}, loaded || {});
-
-if (!S.uid) S.uid = uid();
-if (!S.partner) S.partner = DEFAULT_PARTNER();
-if (!S.syncQueue) S.syncQueue = [];
+}, loaded || {}));
 
 export const applyTheme = () => {
   const t = (S.cfg && S.cfg.theme) || 'auto';
@@ -57,25 +161,224 @@ export const applyTheme = () => {
 };
 applyTheme();
 
+export function persistLocal() {
+  try {
+    localStorage.setItem('ifm', JSON.stringify(S));
+  } catch (e) {}
+}
+
+export function recordTombstone(entity, refId, itemId = refId) {
+  const ref = String(refId || itemId || uid());
+  const id = String(itemId || ref || uid());
+  const deletedAt = Date.now();
+  if (!Array.isArray(S.tombstones)) S.tombstones = [];
+  const idx = S.tombstones.findIndex(t => t.entity === entity && String(t.refId || t.id) === ref);
+  const entry = { id, entity, refId: ref, deletedAt };
+  if (idx >= 0) S.tombstones[idx] = entry;
+  else S.tombstones.push(entry);
+  if (S.tombstones.length > 500) S.tombstones = S.tombstones.slice(-500);
+}
+
 /** Builds sync payload for Cloudflare D1 excluding Base64 progress photos. */
 export const buildD1Payload = () => ({
   v: S.v,
-  user: { id: S.uid, name: S.user, sex: S.sex, age: S.age, height: S.h, goal: S.goal, macros: S.macros, updatedAt: Date.now() },
+  lastSyncAt: S.lastSyncAt ?? null,
+  user: {
+    id: S.uid,
+    name: S.user,
+    sex: S.sex,
+    age: S.age,
+    height: S.h,
+    goal: S.goal,
+    macros: S.macros,
+    plan: S.plan,
+    metaName: S.meta && S.meta.n ? S.meta.n : '',
+    updatedAt: S.updatedAt || Date.now()
+  },
   routines: S.r,
   sets: S.sets,
   meals: S.meals,
   body: { w: S.w, m: S.m },
-  partner: { link: S.partner.link, sharedRid: S.partner.sharedRid, bSets: S.partner.bSets, badges: S.partner.badges, wod: S.partner.wod },
-  queue: S.syncQueue
+  notes: S.n,
+  goals: S.meta ? S.meta.o : [],
+  customPlans: S.customPlans,
+  customExercises: S.cx,
+  partner: {
+    link: S.partner.link,
+    sharedRid: S.partner.sharedRid,
+    bSets: S.partner.bSets,
+    badges: S.partner.badges,
+    wod: S.partner.wod,
+    updatedAt: S.partner.updatedAt || Date.now()
+  },
+  tombstones: S.tombstones || [],
+  queue: (S.syncQueue || []).filter(q => q.status === 'pending')
 });
 
-export const save = (entity = 'state', refId = 'global') => {
+const SYNC_QUEUE_MAX = 300;
+
+export const save = (entity = 'state', refId = 'global', action = 'upsert') => {
   try {
-    S.syncQueue.push({ entity, refId, ts: Date.now() });
-    if (S.syncQueue.length > 120) S.syncQueue = S.syncQueue.slice(-120);
-    localStorage.setItem('ifm', JSON.stringify(S));
+    if (!Array.isArray(S.syncQueue)) S.syncQueue = [];
+    const sid = String(refId);
+    const ts = Date.now();
+    // Deduplica entradas pending del mismo entity + refId conservando el ts más reciente
+    S.syncQueue = S.syncQueue.filter(q => !(q.status === 'pending' && q.entity === entity && String(q.refId) === sid));
+    S.syncQueue.push({ opId: uid(), entity, refId: sid, action, ts, status: 'pending' });
+
+    if (S.syncQueue.length > SYNC_QUEUE_MAX) {
+      const pending = S.syncQueue.filter(q => q.status === 'pending');
+      const synced = S.syncQueue.filter(q => q.status !== 'pending');
+      if (pending.length >= SYNC_QUEUE_MAX) {
+        S.syncQueue = pending.slice(-SYNC_QUEUE_MAX);
+      } else {
+        const keepSynced = synced.slice(-(SYNC_QUEUE_MAX - pending.length));
+        S.syncQueue = [...keepSynced, ...pending].sort((a, b) => a.ts - b.ts);
+      }
+    }
+    persistLocal();
   } catch (e) {}
 };
+
+function mergeArrayLWW(localArr, remoteArr, entityName, tombMap) {
+  if (!Array.isArray(remoteArr)) return localArr;
+  const byId = new Map();
+  (localArr || []).forEach(item => { if (item && item.id) byId.set(String(item.id), item); });
+  remoteArr.forEach(rItem => {
+    if (!rItem || !rItem.id) return;
+    const id = String(rItem.id);
+    const tombTs = tombMap.get(`${entityName}:${id}`) || 0;
+    const rTs = rItem.updatedAt || 0;
+    if (rItem.deletedAt && rItem.deletedAt >= rTs) {
+      recordTombstone(entityName, id);
+      byId.delete(id);
+      return;
+    }
+    if (tombTs >= rTs) return;
+    const lItem = byId.get(id);
+    if (!lItem || rTs > (lItem.updatedAt || 0)) byId.set(id, rItem);
+  });
+  return Array.from(byId.values());
+}
+
+function mergeDateArrayMapLWW(localMap, remoteMap, entityName, tombMap) {
+  if (!remoteMap || typeof remoteMap !== 'object') return localMap;
+  const out = { ...(localMap || {}) };
+  Object.entries(remoteMap).forEach(([d, rArr]) => {
+    out[d] = mergeArrayLWW(out[d] || [], rArr, entityName, tombMap);
+  });
+  return out;
+}
+
+function mergeSetsMapLWW(localMap, remoteMap, entityName, tombMap) {
+  if (!remoteMap || typeof remoteMap !== 'object') return localMap;
+  const out = { ...(localMap || {}) };
+  Object.entries(remoteMap).forEach(([d, rDay]) => {
+    if (!rDay || typeof rDay !== 'object') return;
+    const lDay = { ...(out[d] || {}) };
+    Object.entries(rDay).forEach(([id, rEntry]) => {
+      if (!rEntry) return;
+      const tombTs = tombMap.get(`${entityName}:${id}`) || 0;
+      const rTs = rEntry.updatedAt || 0;
+      if (tombTs >= rTs) return;
+      const lEntry = lDay[id];
+      if (!lEntry || rTs > (lEntry.updatedAt || 0)) lDay[id] = rEntry;
+    });
+    out[d] = lDay;
+  });
+  return out;
+}
+
+export async function syncState(endpoint = '/api/sync') {
+  const payload = buildD1Payload();
+  const sentOpIds = new Set(payload.queue.map(q => q.opId));
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      return { ok: false, offline: false, status: res.status, pending: payload.queue.length };
+    }
+    const remote = await res.json();
+    if (!remote || typeof remote !== 'object') {
+      return { ok: false, offline: false, status: res.status, pending: payload.queue.length };
+    }
+
+    const tombMap = new Map();
+    (S.tombstones || []).forEach(t => tombMap.set(`${t.entity}:${t.refId || t.id}`, t.deletedAt || 0));
+    if (Array.isArray(remote.tombstones)) {
+      remote.tombstones.forEach(t => {
+        if (!t || !t.entity || (!t.refId && !t.id)) return;
+        const ref = String(t.refId || t.id);
+        const k = `${t.entity}:${ref}`;
+        const prev = tombMap.get(k) || 0;
+        if ((t.deletedAt || 0) > prev) {
+          tombMap.set(k, t.deletedAt);
+          recordTombstone(t.entity, ref, t.id || ref);
+        }
+      });
+    }
+
+    if (remote.user && (remote.user.updatedAt || 0) > (S.updatedAt || 0)) {
+      if (remote.user.name != null) S.user = remote.user.name;
+      if (remote.user.sex) S.sex = remote.user.sex;
+      if (remote.user.age != null) S.age = remote.user.age;
+      if (remote.user.height !== undefined) S.h = remote.user.height;
+      if (remote.user.goal != null) S.goal = remote.user.goal;
+      if (remote.user.macros) S.macros = remote.user.macros;
+      if (remote.user.plan !== undefined) S.plan = remote.user.plan;
+      if (remote.user.metaName != null) S.meta.n = remote.user.metaName;
+      S.updatedAt = remote.user.updatedAt;
+    }
+
+    S.r = mergeArrayLWW(S.r, remote.routines, 'routine', tombMap);
+    S.n = mergeArrayLWW(S.n, remote.notes, 'note', tombMap);
+    S.cx = mergeArrayLWW(S.cx, remote.customExercises, 'custom_exercise', tombMap);
+    S.customPlans = mergeArrayLWW(S.customPlans, remote.customPlans, 'custom_plan', tombMap);
+    if (S.meta) S.meta.o = mergeArrayLWW(S.meta.o, remote.goals, 'goal_item', tombMap);
+    if (remote.body) {
+      S.w = mergeArrayLWW(S.w, remote.body.w, 'weight', tombMap);
+      S.m = mergeArrayLWW(S.m, remote.body.m, 'measure', tombMap);
+    }
+    S.meals = mergeDateArrayMapLWW(S.meals, remote.meals, 'meal', tombMap);
+    S.sets = mergeSetsMapLWW(S.sets, remote.sets, 'workout_set', tombMap);
+
+    if (remote.partner && (remote.partner.updatedAt || 0) > (S.partner.updatedAt || 0)) {
+      const linkTomb = tombMap.get(`partner_link:${remote.partner.link && remote.partner.link.id}`) || 0;
+      if (remote.partner.link && (remote.partner.link.updatedAt || 0) > linkTomb) {
+        S.partner.link = remote.partner.link;
+        S.partner.sharedRid = remote.partner.sharedRid;
+      } else if (!remote.partner.link) {
+        S.partner.link = null;
+        S.partner.sharedRid = null;
+      }
+      if (remote.partner.wod) S.partner.wod = remote.partner.wod;
+      if (Array.isArray(remote.partner.badges)) S.partner.badges = remote.partner.badges;
+      S.partner.bSets = mergeSetsMapLWW(S.partner.bSets, remote.partner.bSets, 'partner_set', tombMap);
+      S.partner.updatedAt = remote.partner.updatedAt;
+    }
+
+    const ackSet = Array.isArray(remote.ackedOpIds) ? new Set(remote.ackedOpIds) : sentOpIds;
+    let syncedCount = 0;
+    S.syncQueue = (S.syncQueue || []).map(q => {
+      if (q.status === 'pending' && ackSet.has(q.opId)) {
+        syncedCount++;
+        return { ...q, status: 'synced', syncedAt: Date.now() };
+      }
+      return q;
+    });
+    S.lastSyncAt = remote.serverTime || Date.now();
+    normalizeState(S);
+    persistLocal();
+    const remainingPending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+    return { ok: true, lastSyncAt: S.lastSyncAt, syncedCount, pending: remainingPending };
+  } catch (err) {
+    const pending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+    return { ok: false, offline: true, pending, error: err && err.message ? err.message : 'offline' };
+  }
+}
 
 export const uLbl = () => (S.cfg && S.cfg.unit) === 'lb' ? 'lb' : 'kg';
 export const toU = kg => {
@@ -110,17 +413,18 @@ export const ui = {
 };
 
 export const routinesOn = k => {
-  const list = S.r.filter(r => r.days.includes(wd(fromKey(k))) && k >= r.start && k <= r.until);
+  const list = (S.r || []).filter(r => isAlive(r) && r.days.includes(wd(fromKey(k))) && k >= r.start && k <= r.until);
   if (S.partner && S.partner.link && S.partner.sharedRid) {
     list.sort((a, b) => (String(b.id) === String(S.partner.sharedRid) ? 1 : 0) - (String(a.id) === String(S.partner.sharedRid) ? 1 : 0));
   }
   return list;
 };
 
-export const eatenOf = k => (S.meals[k] || []).filter(m => m.ok).reduce((a, m) => a + m.k, 0);
+export const eatenOf = k => (S.meals[k] || []).filter(m => isAlive(m) && m.ok).reduce((a, m) => a + m.k, 0);
 
 export const calcNeeds = () => {
-  const w = S.w[S.w.length - 1];
+  const aliveW = (S.w || []).filter(isAlive);
+  const w = aliveW[aliveW.length - 1];
   if (!S.h || !w) return null;
   const isF = S.sex === 'f', age = +S.age || 30;
   // Mifflin-St Jeor diferencial hombre (+5) vs mujer (-161)
@@ -135,11 +439,13 @@ export const calcNeeds = () => {
 };
 
 export const imc = () => {
-  const w = S.w[S.w.length - 1];
+  const aliveW = (S.w || []).filter(isAlive);
+  const w = aliveW[aliveW.length - 1];
   if (!S.h || !w) return null;
   const v = w.v / ((S.h / 100) ** 2), isF = S.sex === 'f';
   const cat = v < 18.5 ? 'Bajo peso' : v < (isF ? 24.5 : 25) ? 'Peso normal' : v < 30 ? 'Sobrepeso' : 'Obesidad';
-  const m = S.m[S.m.length - 1];
+  const aliveM = (S.m || []).filter(isAlive);
+  const m = aliveM[aliveM.length - 1];
   let bf = null;
   if (m && +m.ci > 0 && S.h > 0) {
     // Estimación grasa corporal diferencial (cintura/cadera/altura)
@@ -154,5 +460,7 @@ export const imc = () => {
 };
 
 export const pr = o => Math.max(0, Math.min(1, (o.c - o.a) / ((o.m - o.a) || 1)));
-export const mp = () => S.meta.o.length ? Math.round(S.meta.o.reduce((a, o) => a + pr(o), 0) / S.meta.o.length * 100) : 0;
-
+export const mp = () => {
+  const aliveO = (S.meta && S.meta.o || []).filter(isAlive);
+  return aliveO.length ? Math.round(aliveO.reduce((a, o) => a + pr(o), 0) / aliveO.length * 100) : 0;
+};

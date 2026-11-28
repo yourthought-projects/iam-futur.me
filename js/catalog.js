@@ -1,4 +1,4 @@
-import { S, nz } from './state.js';
+import { S, nz, isAlive } from './state.js';
 
 // Catálogo muscular con rangos semanales recomendados de hipertrofia [min, max]
 export const MUSCLES={
@@ -46,7 +46,7 @@ if(window.REPDB_EXL&&typeof window.REPDB_EXL==='object'){
 
 export const getExMeta=name=>{
   const n=nz(name);
-  const cx=S.cx.find(x=>nz(x.n)==n);
+  const cx=S.cx.find(x=>isAlive(x)&&nz(x.n)==n);
   if(cx)return{m1:cx.m1||['abdomen'],m2:cx.m2||[],d:cx.d||'Ejercicio personalizado.',steps:[],tips:[],i:cx.i||''};
   const keyEx=Object.keys(EXL).find(k=>nz(k)==n);
   if(keyEx){

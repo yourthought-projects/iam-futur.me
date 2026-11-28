@@ -1,6 +1,6 @@
 import {
   $, esc, uid, nz, ic, pad, key, wd, today, fmt, DN, MON3, DNL,
-  S, uLbl, toU, nav, draft, ui, routinesOn, eatenOf, calcNeeds, imc, pr, mp
+  S, isAlive, uLbl, toU, nav, draft, ui, routinesOn, eatenOf, calcNeeds, imc, pr, mp
 } from './state.js';
 import { MUSCLES, EXL, getExMeta, MM_ASSETS } from './catalog.js';
 import {
@@ -222,10 +222,10 @@ export function generateSmartMealPlanFromAnswers(q) {
     { n: 'Colación: Yogur griego o batido con almendras', k: Math.round(baseKcal * 0.12), p: 'Snack práctico', pr: Math.round(pG * 0.12), cb: Math.round(cG * 0.10), gr: Math.round(gG * 0.15) },
     { n: 'Cena: Pescado o pollo con verduras salteadas y aguacate', k: Math.round(baseKcal * 0.22), p: 'Cena ligera alta en proteína', pr: Math.round(pG * 0.20), cb: Math.round(cG * 0.10), gr: Math.round(gG * 0.25) }
   ];
-  const id = uid();
+  const id = uid(), now = Date.now();
   const labelMap = { deficit: 'Déficit IA', volumen: 'Volumen IA', recomp: 'Recomposición IA', keto: 'Low-Carb / Keto IA' };
-  S.customPlans.push({ id, name: `${labelMap[q.style] || 'Plan IA'} (${baseKcal} kcal)`, macros: { p: pG, c: cG, g: gG }, meals, updatedAt: Date.now() });
-  S.plan = id; S.goal = baseKcal; S.macros = { p: pG, c: cG, g: gG };
+  S.customPlans.push({ id, name: `${labelMap[q.style] || 'Plan IA'} (${baseKcal} kcal)`, macros: { p: pG, c: cG, g: gG }, meals, updatedAt: now });
+  S.plan = id; S.goal = baseKcal; S.macros = { p: pG, c: cG, g: gG }; S.updatedAt = now;
 }
 
 export function openAINutritionSheet() {
@@ -334,7 +334,7 @@ const PO = {
 };
 
 export const dayMenu = (t, i) => {
-  const custom = (S.customPlans || []).find(x => x.id === t);
+  const custom = (S.customPlans || []).find(x => isAlive(x) && x.id === t);
   if (custom) return custom.meals.map(m => ({ ...m }));
   const c = (t === 'def' || t === 'ket') ? 1 : 2;
   const mcIdx = c === 1 ? 3 : 4;
@@ -348,7 +348,7 @@ export const dayMenu = (t, i) => {
   });
 };
 
-const macrosOf = k => (S.meals[k] || []).filter(m => m.ok).reduce((a, m) => ({ p: a.p + (+m.pr || 0), c: a.c + (+m.cb || 0), g: a.g + (+m.gr || 0) }), { p: 0, c: 0, g: 0 });
+const macrosOf = k => (S.meals[k] || []).filter(m => isAlive(m) && m.ok).reduce((a, m) => ({ p: a.p + (+m.pr || 0), c: a.c + (+m.cb || 0), g: a.g + (+m.gr || 0) }), { p: 0, c: 0, g: 0 });
 const macroSummaryHTML = k => {
   const cur = macrosOf(k), tgt = S.macros || { p: 150, c: 220, g: 70 };
   const cell = (lbl, v, m) => `<div class="macro-box"><b>${lbl}</b><div class="bar" style="height:6px"><i style="width:${Math.min(100, Math.round(v / (m || 1) * 100))}%"></i></div><span class="mut" style="font-size:11px;margin:4px 0 0;display:block">${v} / ${m} g</span></div>`;
@@ -379,11 +379,11 @@ export function openRecipesSheet() {
     <button type="button" class="btn sm ${S.plan === id ? '' : 'g'}" data-a="pick-plan" data-t="${id}">${S.plan === id ? 'Activo' : 'Usar'}</button>
   </div>`).join('');
 
-  const customs = (S.customPlans || []).map((cp, idx) => `<div class="row">
+  const customs = (S.customPlans || []).filter(isAlive).map(cp => `<div class="row">
     <div><b>${esc(cp.name)}</b><br><span class="mut">~${cp.meals.reduce((a, x) => a + x.k, 0)} kcal · P ${cp.macros.p}g · C ${cp.macros.c}g · G ${cp.macros.g}g</span></div>
     <div style="display:flex;gap:4px;flex:0 0 auto">
       <button type="button" class="btn sm ${S.plan === cp.id ? '' : 'g'}" data-a="pick-plan" data-t="${cp.id}">Usar</button>
-      <button type="button" class="btn sm g" data-a="del-cplan" data-i="${idx}">✕</button>
+      <button type="button" class="btn sm g" data-a="del-cplan" data-id="${cp.id}">✕</button>
     </div>
   </div>`).join('');
 
@@ -435,7 +435,7 @@ export function openSettingsSheet() {
       <label class="btn g" style="display:flex;align-items:center;justify-content:center;cursor:pointer">Importar JSON<input type="file" accept=".json,application/json" data-a="import-json" style="display:none"></label>
     </div>
     <p class="mut" style="font-size:12px;margin-top:6px">Descarga una copia de seguridad de tus rutinas, comidas, medidas y récords.</p>
-    <button type="button" class="btn sm g" style="width:100%;margin-top:6px" data-a="view-d1">Ver arquitectura y esquema SQL Cloudflare D1 (${(S.syncQueue || []).length} cambios en cola)</button>
+    <button type="button" class="btn sm g" style="width:100%;margin-top:6px" data-a="view-d1">Ver arquitectura y esquema SQL Cloudflare D1 (${(S.syncQueue || []).filter(q => q.status === 'pending').length} cambios en cola)</button>
     <button type="button" class="btn g" style="width:100%;margin-top:10px" data-a="close">Cerrar</button>
   `, 'Ajustes de la aplicación');
 }
@@ -481,7 +481,7 @@ export function openDayModal(k) {
   const seen = new Set();
 
   Object.entries(daySets).forEach(([id, entry]) => {
-    if (!entry || !entry.n) return;
+    if (!isAlive(entry) || !entry.n) return;
     const dn = Array.isArray(entry.done) ? entry.done : [];
     const vs = entry.v || [], rs = entry.reps || [];
     const completedSets = [];
@@ -490,14 +490,14 @@ export function openDayModal(k) {
     });
     if (completedSets.length) {
       seen.add(id);
-      const rid = id.split('|')[0], r = S.r.find(x => String(x.id) == rid);
+      const rid = id.split('|')[0], r = S.r.find(x => isAlive(x) && String(x.id) == rid);
       exercises.push({ name: entry.n, routine: r ? r.name : '', sets: completedSets });
     }
   });
 
   Object.entries(dayDone).forEach(([id, ok]) => {
     if (!ok || seen.has(id)) return;
-    const [rid, ix] = id.split('|'), r = S.r.find(x => String(x.id) == rid);
+    const [rid, ix] = id.split('|'), r = S.r.find(x => isAlive(x) && String(x.id) == rid);
     const ex = r && r.ex[+ix];
     if (ex) {
       const sCount = +ex.s || 3, kg = parseFloat(ex.kg) || 0, reps = +ex.r || 10;
@@ -507,8 +507,8 @@ export function openDayModal(k) {
 
   const totalVol = exercises.reduce((a, e) => a + e.sets.reduce((s, x) => s + x.kg * x.reps, 0), 0);
   const totalSets = exercises.reduce((a, e) => a + e.sets.length, 0);
-  const wEntry = S.w.find(x => x.d === k);
-  const dayMeals = S.meals[k] || [];
+  const wEntry = S.w.find(x => isAlive(x) && x.d === k);
+  const dayMeals = (S.meals[k] || []).filter(isAlive);
   const kc = eatenOf(k);
   const pctDiet = dayMeals.length ? Math.round(dayMeals.filter(m => m.ok).length / dayMeals.length * 100) : (kc > 0 ? Math.min(100, Math.round(kc / S.goal * 100)) : 0);
   const routineNames = [...new Set(exercises.map(e => e.routine).filter(Boolean))].join(' · ');
@@ -749,7 +749,7 @@ export function login() {
 }
 
 export function hoy() {
-  const k = today(), rs = routinesOn(k), ms = S.meals[k] || [], prMapA = getPRMap(S.sets, true), prMapB = getPRMap(S.partner.bSets, false);
+  const k = today(), rs = routinesOn(k), ms = (S.meals[k] || []).filter(isAlive), prMapA = getPRMap(S.sets, true), prMapB = getPRMap(S.partner.bSets, false);
   const pt = S.partner && S.partner.link ? S.partner.link : null;
   const rem = Math.max(0, Math.ceil((ui.timerEnd - Date.now()) / 1000));
   const turnHint = pt ? (ui.turn === 'B' ? ` · Turno de ${esc(pt.name)}` : ` · Tu turno`) : '';
@@ -839,12 +839,12 @@ export function hoy() {
   </section>
   ${wodHTML}
   ${hoyNutGuide}
-  <section class="card"><h2>Menú de hoy</h2>${bar(eatenOf(k))}${macroSummaryHTML(k)}<div style="margin-top:8px">${ms.length ? ms.map((m, i) => `<label class="row"><input type="checkbox" data-a="mk" data-i="${i}" ${m.ok ? 'checked' : ''}><span>${esc(m.n)}${m.p ? `<br><span class="mut">${esc(m.p)}</span>` : ''}${(m.pr || m.cb || m.gr) ? `<br><span class="macro-tag">P ${m.pr || 0}g · C ${m.cb || 0}g · G ${m.gr || 0}g</span>` : ''}</span><b>${m.k} kcal</b></label>`).join('') : '<p class="mut">Aún no hay menú. Genéralo en Nutrición.</p>'}</div></section>`;
+  <section class="card"><h2>Menú de hoy</h2>${bar(eatenOf(k))}${macroSummaryHTML(k)}<div style="margin-top:8px">${ms.length ? ms.map(m => `<label class="row"><input type="checkbox" data-a="mk" data-id="${m.id}" ${m.ok ? 'checked' : ''}><span>${esc(m.n)}${m.p ? `<br><span class="mut">${esc(m.p)}</span>` : ''}${(m.pr || m.cb || m.gr) ? `<br><span class="macro-tag">P ${m.pr || 0}g · C ${m.cb || 0}g · G ${m.gr || 0}g</span>` : ''}</span><b>${m.k} kcal</b></label>`).join('') : '<p class="mut">Aún no hay menú. Genéralo en Nutrición.</p>'}</div></section>`;
 }
 
 export function nut() {
-  const k = today(), ms = S.meals[k] || [], tg = S.macros || { p: 150, c: 220, g: 70 };
-  const customActive = (S.customPlans || []).find(x => x.id === S.plan);
+  const k = today(), ms = (S.meals[k] || []).filter(isAlive), tg = S.macros || { p: 150, c: 220, g: 70 };
+  const customActive = (S.customPlans || []).find(x => isAlive(x) && x.id === S.plan);
   const planTitle = PL[S.plan] ? PL[S.plan][0] : (customActive ? customActive.name : '');
   const planKcal = PL[S.plan] ? PL[S.plan][1] : (customActive ? customActive.meals.reduce((a, x) => a + x.k, 0) : 0);
 
@@ -926,7 +926,7 @@ export function nut() {
   </section>
   ${nutTodayGuide}
   <section class="card"><h2>Comidas de hoy</h2>
-    ${ms.map((m, i) => `<div class="row"><div>${esc(m.n)}${m.p ? `<br><span class="mut">${esc(m.p)}</span>` : ''}<br><span class="mut">${m.k} kcal · ${m.ok ? 'comido' : 'planeado'}</span>${(m.pr || m.cb || m.gr) ? `<br><span class="macro-tag">P ${m.pr || 0}g · C ${m.cb || 0}g · G ${m.gr || 0}g</span>` : ''}</div><button type="button" class="btn g" data-a="delm" data-i="${i}" aria-label="Borrar comida">Borrar</button></div>`).join('')}
+    ${ms.map(m => `<div class="row"><div>${esc(m.n)}${m.p ? `<br><span class="mut">${esc(m.p)}</span>` : ''}<br><span class="mut">${m.k} kcal · ${m.ok ? 'comido' : 'planeado'}</span>${(m.pr || m.cb || m.gr) ? `<br><span class="macro-tag">P ${m.pr || 0}g · C ${m.cb || 0}g · G ${m.gr || 0}g</span>` : ''}</div><button type="button" class="btn g" data-a="delm" data-id="${m.id}" aria-label="Borrar comida">Borrar</button></div>`).join('')}
     <button type="button" class="btn g" style="width:100%;margin-top:10px" data-a="sug">Sugerir menú del día</button>
   </section>
   ${nutFooterGuide}`;
@@ -935,10 +935,12 @@ export function nut() {
 export function ej() {
   const m = new Date(), k = today(); m.setDate(m.getDate() - wd(m));
   const wk = DN.map((n, i) => { const d = new Date(m); d.setDate(m.getDate() + i); const kk = key(d); return `<div class="${kk == k ? 't' : ''}"><b>${n}</b><br>${d.getDate()}${routinesOn(kk).map(r => `<br><span class="mut">${esc(r.name.slice(0, 6))}</span>`).join('')}</div>`; }).join('');
-  const allExNames = [...Object.keys(EXL), ...S.cx.map(c => c.n)];
+  const aliveR = (S.r || []).filter(isAlive);
+  const aliveCx = (S.cx || []).filter(isAlive);
+  const allExNames = [...Object.keys(EXL), ...aliveCx.map(c => c.n)];
 
   return `<h1>Ejercicios</h1><p class="mut">Tu semana</p><div class="wk">${wk}</div>
-  <section class="card"><h2>Mis rutinas</h2>${S.r.length ? S.r.map(r => {
+  <section class="card"><h2>Mis rutinas</h2>${aliveR.length ? aliveR.map(r => {
     const isSh = S.partner && S.partner.link && String(S.partner.sharedRid) === String(r.id);
     return `<div class="row"><div><b>${esc(r.name)}</b> ${isSh ? '<span class="pt-pill">🤝 Equipo</span>' : ''}<br><span class="mut">${r.days.map(i => DN[i]).join(' ')} · hasta ${fmt(r.until, { day: 'numeric', month: 'short' })} · ${r.ex.length} ejercicios</span></div><div style="display:flex;gap:4px;flex:0 0 auto">${S.partner && S.partner.link && !isSh ? `<button type="button" class="btn sm g" data-a="pt-share" data-id="${r.id}">Equipo</button>` : ''}<button type="button" class="btn sm g" data-a="delr" data-id="${r.id}" aria-label="Borrar rutina">Borrar</button></div></div>`;
   }).join('') : '<p class="mut">Aún no tienes rutinas.</p>'}</section>
@@ -1008,7 +1010,7 @@ export function ej() {
       <p class="mut" id="cxe"></p>
       <button class="btn" style="width:100%">Guardar ejercicio</button>
     </form>
-    ${S.cx.map((c, i) => `<div class="row"><span><button class="lk" data-a="view" data-n="${esc(c.n)}">${esc(c.n)}</button></span><button class="btn g" data-a="delc" data-i="${i}" aria-label="Borrar ejercicio">Borrar</button></div>`).join('')}
+    ${aliveCx.map(c => `<div class="row"><span><button class="lk" data-a="view" data-n="${esc(c.n)}">${esc(c.n)}</button></span><button class="btn g" data-a="delc" data-id="${c.id}" aria-label="Borrar ejercicio">Borrar</button></div>`).join('')}
   </section>
   ${ui.onboarding && ui.obStep === 'ej' ? `<div class="guide-box" style="margin-top:14px">
     <h3><span>🎯 ¿Qué quieres hacer ahora?</span></h3>
@@ -1021,15 +1023,19 @@ export function ej() {
 }
 
 function spark() {
-  const a = S.w.slice(-12);
+  const a = (S.w || []).filter(isAlive).slice(-12);
   if (a.length < 2) return '';
   const v = a.map(x => x.v), mn = Math.min(...v), r = (Math.max(...v) - mn) || 1;
   return `<svg viewBox="0 0 300 70" width="100%" role="img" aria-label="Tendencia de peso"><polyline points="${a.map((x, i) => `${Math.round(i / (a.length - 1) * 280 + 10)},${Math.round(60 - (x.v - mn) / r * 50)}`).join(' ')}" fill="none" stroke="var(--hi)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
 export function per() {
-  const w = S.w[S.w.length - 1], m = S.m[S.m.length - 1], u = uLbl(), needs = calcNeeds(), imcVal = imc();
-  const photos = S.photos || [];
+  const aliveW = (S.w || []).filter(isAlive), aliveM = (S.m || []).filter(isAlive);
+  const w = aliveW[aliveW.length - 1], m = aliveM[aliveM.length - 1], u = uLbl(), needs = calcNeeds(), imcVal = imc();
+  const photos = (S.photos || []).filter(isAlive);
+  const aliveGoals = (S.meta && S.meta.o || []).filter(isAlive);
+  const aliveNotes = (S.n || []).filter(isAlive);
+  const aliveRoutines = (S.r || []).filter(isAlive);
   const cmpHTML = photos.length >= 2 ? `<div class="cmp-wrap">
     <div class="cmp-box"><img src="${photos[photos.length - 1].src}" alt="Inicio"><div class="mut" style="font-size:11px;margin:4px 0">Inicio · ${photos[photos.length - 1].d}</div></div>
     <div class="cmp-box"><img src="${photos[0].src}" alt="Actual"><div class="mut" style="font-size:11px;margin:4px 0">Actual · ${photos[0].d}</div></div>
@@ -1069,7 +1075,7 @@ export function per() {
     ${spark()}
     <form data-f="w" class="fl"><input name="v" type="number" step="0.1" inputmode="decimal" required placeholder="${u}" aria-label="Peso en ${u}"><button class="btn">Guardar</button></form>
   </section>
-  <section class="card"><h2>Mi meta</h2><form data-f="mn" class="fl"><input name="n" required placeholder="Ej. Bajar a 75 ${u}" aria-label="Mi meta" value="${esc(S.meta.n)}"><button class="btn g">Guardar</button></form>${S.meta.o.length ? `<div class="bar"><i style="width:${mp()}%"></i></div><p class="mut">${mp()}% de tu meta</p>` : '<p class="mut">Divídela en pasos pequeños y medibles, por ejemplo 85 → 82 y luego 80.</p>'}${S.meta.o.map(o => `<div style="border-top:1px solid var(--ln);padding:10px 0"><div class="row" style="border:0"><div><b>${esc(o.t)}</b><br><span class="mut">${o.a} → ${o.m} ${esc(o.u)}</span></div><input type="number" step="0.1" style="width:84px" data-a="oc" data-id="${o.id}" value="${o.c}" aria-label="Valor actual de ${esc(o.t)}"><button class="btn g" data-a="delob" data-id="${o.id}" aria-label="Borrar objetivo">Borrar</button></div><div class="bar"><i style="width:${Math.round(pr(o) * 100)}%"></i></div></div>`).join('')}<h3>Nuevo objetivo medible</h3><form data-f="ob"><input name="t" required placeholder="Ej. Llegar a 82" aria-label="Objetivo"><div class="fl"><input name="a" type="number" step="0.1" required placeholder="Inicio" aria-label="Valor inicial"><input name="m" type="number" step="0.1" required placeholder="Meta" aria-label="Valor meta"><input name="u" placeholder="Unidad" aria-label="Unidad"></div><button class="btn" style="width:100%">Añadir objetivo</button></form></section>
+  <section class="card"><h2>Mi meta</h2><form data-f="mn" class="fl"><input name="n" required placeholder="Ej. Bajar a 75 ${u}" aria-label="Mi meta" value="${esc(S.meta.n)}"><button class="btn g">Guardar</button></form>${aliveGoals.length ? `<div class="bar"><i style="width:${mp()}%"></i></div><p class="mut">${mp()}% de tu meta</p>` : '<p class="mut">Divídela en pasos pequeños y medibles, por ejemplo 85 → 82 y luego 80.</p>'}${aliveGoals.map(o => `<div style="border-top:1px solid var(--ln);padding:10px 0"><div class="row" style="border:0"><div><b>${esc(o.t)}</b><br><span class="mut">${o.a} → ${o.m} ${esc(o.u)}</span></div><input type="number" step="0.1" style="width:84px" data-a="oc" data-id="${o.id}" value="${o.c}" aria-label="Valor actual de ${esc(o.t)}"><button class="btn g" data-a="delob" data-id="${o.id}" aria-label="Borrar objetivo">Borrar</button></div><div class="bar"><i style="width:${Math.round(pr(o) * 100)}%"></i></div></div>`).join('')}<h3>Nuevo objetivo medible</h3><form data-f="ob"><input name="t" required placeholder="Ej. Llegar a 82" aria-label="Objetivo"><div class="fl"><input name="a" type="number" step="0.1" required placeholder="Inicio" aria-label="Valor inicial"><input name="m" type="number" step="0.1" required placeholder="Meta" aria-label="Valor meta"><input name="u" placeholder="Unidad" aria-label="Unidad"></div><button class="btn" style="width:100%">Añadir objetivo</button></form></section>
   ${ui.onboarding ? `<div class="guide-box">
     <h3><span>🤝 ¿Qué es Partner Mode?</span><span class="pr-pill" style="margin:0">Opcional</span></h3>
     <p>Es un módulo pensado para cuando entrenas con tu pareja o un compañero de gimnasio: permite turnarse en los aparatos compartiendo una rutina base mientras cada uno lleva sus propios pesos y logros. <b>No es necesario configurarlo ahora</b>; puedes activarlo cuando quieras.</p>
@@ -1088,7 +1094,7 @@ export function per() {
         </div>
         <div class="fl">
           <select name="pmonths" aria-label="Duración del reto"><option value="1">Reto 1 mes</option><option value="3">Reto 3 meses</option><option value="12">Continuo (1 año)</option></select>
-          <select name="prid" aria-label="Rutina compartida">${S.r.length ? S.r.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('') : '<option value="">Sin rutinas aún</option>'}</select>
+          <select name="prid" aria-label="Rutina compartida">${aliveRoutines.length ? aliveRoutines.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('') : '<option value="">Sin rutinas aún</option>'}</select>
         </div>
         <button class="btn" style="width:100%;background:var(--pt);color:#101828">Activar vínculo de equipo</button>
       </form>
@@ -1116,9 +1122,9 @@ export function per() {
       <button class="btn" style="flex:0 0 auto">Subir foto</button>
     </form>
     ${cmpHTML}
-    ${photos.length ? `<div class="photo-grid">${photos.map((ph, idx) => `<div class="photo-card"><img src="${ph.src}" alt="Progreso ${ph.d}" data-a="view-photo" data-i="${idx}"><span>${ph.d}${ph.w ? ' · ' + toU(ph.w) + u : ''}</span><button type="button" data-a="del-photo" data-i="${idx}" aria-label="Borrar foto">✕</button></div>`).join('')}</div>` : ''}
+    ${photos.length ? `<div class="photo-grid">${photos.map(ph => `<div class="photo-card"><img src="${ph.src}" alt="Progreso ${ph.d}" data-a="view-photo" data-id="${ph.id}"><span>${ph.d}${ph.w ? ' · ' + toU(ph.w) + u : ''}</span><button type="button" data-a="del-photo" data-id="${ph.id}" aria-label="Borrar foto">✕</button></div>`).join('')}</div>` : ''}
   </section>
-  <section class="card"><h2>Mis anotaciones</h2><form data-f="n"><textarea name="t" required rows="2" placeholder="¿Cómo te sentiste hoy?" aria-label="Anotación"></textarea><button class="btn" style="margin-top:8px">Añadir</button></form>${S.n.map((x, i) => `<div class="row"><div><span class="mut">${x.d}</span><br>${esc(x.t)}</div><button class="btn g" data-a="deln" data-i="${i}" aria-label="Borrar anotación">Borrar</button></div>`).join('')}</section>
+  <section class="card"><h2>Mis anotaciones</h2><form data-f="n"><textarea name="t" required rows="2" placeholder="¿Cómo te sentiste hoy?" aria-label="Anotación"></textarea><button class="btn" style="margin-top:8px">Añadir</button></form>${aliveNotes.map(x => `<div class="row"><div><span class="mut">${x.d}</span><br>${esc(x.t)}</div><button class="btn g" data-a="deln" data-id="${x.id}" aria-label="Borrar anotación">Borrar</button></div>`).join('')}</section>
   ${ui.onboarding ? `<div class="guide-box">
     <h3><span>⚙️ Sobre los Ajustes</span><span class="pr-pill" style="margin:0">Tip</span></h3>
     <p>Para mantener la pantalla limpia, las opciones para cambiar entre <b>modo claro/oscuro</b>, elegir unidades (<b>kg o lb</b>) y <b>exportar respaldos</b> de tu progreso están guardadas dentro del botón <b>Configurar</b> aquí abajo.</p>
@@ -1138,7 +1144,9 @@ export function his() {
   const mpMap = {}, g = k => mpMap[k] = mpMap[k] || {};
   Object.entries(daily).forEach(([k, st]) => { g(k).sets = st.sets; g(k).vol = st.vol; });
   Object.entries(nutStats).forEach(([k, ns]) => { g(k).kc = ns.kc; g(k).pct = ns.pct; });
-  S.w.forEach(x => g(x.d).w = x.v); S.n.forEach(x => g(x.d).n = (g(x.d).n || 0) + 1); S.m.forEach(x => g(x.d).me = 1);
+  (S.w || []).filter(isAlive).forEach(x => g(x.d).w = x.v);
+  (S.n || []).filter(isAlive).forEach(x => g(x.d).n = (g(x.d).n || 0) + 1);
+  (S.m || []).filter(isAlive).forEach(x => g(x.d).me = 1);
   const ks = Object.keys(mpMap).sort().reverse();
 
   return `<h1>Progreso</h1><p class="mut">Constancia, anatomía y récords</p>
@@ -1156,7 +1164,7 @@ export function renderExDropdown() {
   if (!dd || !inp) return;
   if (!ui.exOpen) { dd.style.display = 'none'; return; }
   const q = nz(inp.value), prMap = getPRMap();
-  const allNames = [...Object.keys(EXL), ...S.cx.map(c => c.n)];
+  const allNames = [...Object.keys(EXL), ...(S.cx || []).filter(isAlive).map(c => c.n)];
   const filtered = allNames.filter(name => {
     const meta = getExMeta(name);
     const matchMuscle = ui.exFilter === 'all' || (meta.m1 || []).includes(ui.exFilter);

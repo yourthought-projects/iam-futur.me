@@ -1,5 +1,7 @@
 import {
-  $, esc, uid, key, wd, today, S, applyTheme, save, fromU, uLbl, toU, nav, draft, ui, eatenOf
+  $, esc, uid, key, wd, today, S, isAlive, normalizeState, applyTheme, save,
+  recordTombstone, buildD1Payload, syncState, fromU, uLbl, toU, nav, draft, ui,
+  eatenOf, calcNeeds
 } from './state.js';
 import { getSetState } from './analytics.js';
 import {
@@ -26,6 +28,16 @@ function sync() {
   if (rn) { draft.name = rn.value; draft.months = +$('#rm').value; }
 }
 
+function deleteById(arr, id) {
+  const sid = String(id);
+  const idx = Array.isArray(arr) ? arr.findIndex(x => x && String(x.id) === sid) : -1;
+  if (idx >= 0) {
+    const [removed] = arr.splice(idx, 1);
+    return removed;
+  }
+  return null;
+}
+
 document.addEventListener('input', e => {
   if (e.target.id === 'exn') { ui.exOpen = true; updateExPRHint(); renderExDropdown(); }
 });
@@ -42,7 +54,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (!b || b.type == 'checkbox') return;
   sync();
-  const a = b.dataset.a, k = today(), i = +b.dataset.i;
+  const a = b.dataset.a, k = today(), i = +b.dataset.i, now = Date.now();
 
   if (a == 'close') { if (b.classList.contains('ov') && e.target !== b) return; $('.ov').remove(); return; }
   else if (a == 'view' || a == 'viewf') { const n = a == 'view' ? b.dataset.n : $('#exn').value.trim(); if (n) { if ($('.ov')) $('.ov').remove(); openM(n); } return; }
@@ -55,18 +67,45 @@ document.addEventListener('click', e => {
   else if (a == 'go-his-tour') { ui.nutTour = false; ui.onboarding = false; nav.tab = 'his'; }
   else if (a == 'sel-ring') { ui.ringIdx[b.dataset.r] = i; }
   else if (a == 'pt-turn') { ui.turn = b.dataset.t; }
-  else if (a == 'pt-share') { S.partner.sharedRid = b.dataset.id; save('partner_routine', b.dataset.id); }
-  else if (a == 'pt-unlink') { S.partner.link = null; S.partner.sharedRid = null; ui.turn = 'A'; save('partner_link', 'unlink'); }
+  else if (a == 'pt-share') {
+    S.partner.sharedRid = b.dataset.id;
+    S.partner.updatedAt = now;
+    save('partner_routine', b.dataset.id);
+    render();
+    return;
+  }
+  else if (a == 'pt-unlink') {
+    const prevId = (S.partner.link && S.partner.link.id) || 'unlink';
+    if (S.partner.link && S.partner.link.id) recordTombstone('partner_link', S.partner.link.id);
+    S.partner.link = null;
+    S.partner.sharedRid = null;
+    S.partner.updatedAt = now;
+    ui.turn = 'A';
+    save('partner_link', prevId, 'delete');
+    render();
+    return;
+  }
   else if (a == 'wod-add') {
-    if (!S.partner.wod) S.partner.wod = { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0 };
+    if (!S.partner.wod) S.partner.wod = { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0, updatedAt: now };
     if (b.dataset.w === 'a') S.partner.wod.a = (S.partner.wod.a || 0) + 10;
     else S.partner.wod.b = (S.partner.wod.b || 0) + 10;
-    save('partner_wod', 'add');
+    S.partner.wod.updatedAt = now;
+    S.partner.updatedAt = now;
+    save('partner_wod', 'wod');
+    render();
+    return;
   }
-  else if (a == 'wod-rst') { S.partner.wod = { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0 }; save('partner_wod', 'rst'); }
+  else if (a == 'wod-rst') {
+    S.partner.wod = { title: 'Reto 100 Reps en Equipo', target: 100, a: 0, b: 0, updatedAt: now };
+    S.partner.updatedAt = now;
+    save('partner_wod', 'wod');
+    render();
+    return;
+  }
   else if (a == 'view-d1') {
+    const pendingCount = (S.syncQueue || []).filter(q => q.status === 'pending').length;
     openSheet(`<h2>Esquema SQL Cloudflare D1</h2>
-      <p class="mut" style="margin-top:0">ID de dispositivo/usuario: <b>${esc(S.uid)}</b> · Pendientes de sync: <b>${(S.syncQueue || []).length}</b></p>
+      <p class="mut" style="margin-top:0">ID de dispositivo/usuario: <b>${esc(S.uid)}</b> · Pendientes de sync: <b>${pendingCount}</b> · Tombstones: <b>${(S.tombstones || []).length}</b></p>
       <pre style="background:var(--bg);border:1px solid var(--ln);border-radius:12px;padding:10px;font-size:11px;overflow-x:auto">CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, sex TEXT, age INT, height REAL, goal INT, macros_json TEXT, updated_at INT);
 CREATE TABLE routines (id TEXT PRIMARY KEY, user_id TEXT, name TEXT, days_json TEXT, start_date TEXT, until_date TEXT, ex_json TEXT, updated_at INT);
 CREATE TABLE workout_sets (id TEXT PRIMARY KEY, user_id TEXT, date TEXT, routine_id TEXT, ex_idx INT, ex_name TEXT, sets_json TEXT, updated_at INT);
@@ -86,67 +125,103 @@ CREATE TABLE partner_sessions (id TEXT PRIMARY KEY, link_id TEXT, date TEXT, b_s
   else if (a == 'toggle-exdd') { ui.exOpen = !ui.exOpen; renderExDropdown(); return; }
   else if (a == 'use-pr') { $('#exkg').value = b.dataset.kg; return; }
   else if (a == 'pick-ex') { $('#exn').value = b.dataset.n; if (b.dataset.kg) $('#exkg').value = b.dataset.kg; ui.exOpen = false; updateExPRHint(); renderExDropdown(); return; }
-  else if (a == 'delc') S.cx.splice(i, 1);
-  else if (a == 'delob') S.meta.o = S.meta.o.filter(x => x.id != b.dataset.id);
+  else if (a == 'delc') {
+    const id = b.dataset.id || (S.cx[i] && S.cx[i].id);
+    if (id) { recordTombstone('custom_exercise', id); deleteById(S.cx, id); save('custom_exercise', id, 'delete'); }
+    render(); return;
+  }
+  else if (a == 'delob') {
+    const id = b.dataset.id;
+    if (id) { recordTombstone('goal_item', id); deleteById(S.meta.o, id); save('goal_item', id, 'delete'); }
+    render(); return;
+  }
   else if (a == 'open-recipes') { openRecipesSheet(); return; }
   else if (a == 'open-ai-rut') { openAIRoutineSheet(); return; }
   else if (a == 'open-ai-nut') { openAINutritionSheet(); return; }
   else if (a == 'prev-ai-rut') {
     const f = document.querySelector('form[data-f="ai-rut"]'); if (!f) return;
     const q = Object.fromEntries(new FormData(f));
-    const pTxt = buildRoutineAIPrompt(q);
-    $('#ai-rut-preview').innerHTML = `<div class="prompt-box">${esc(pTxt)}</div>`;
+    $('#ai-rut-preview').innerHTML = `<div class="prompt-box">${esc(buildRoutineAIPrompt(q))}</div>`;
     return;
   }
   else if (a == 'prev-ai-nut') {
     const f = document.querySelector('form[data-f="ai-nut"]'); if (!f) return;
     const q = Object.fromEntries(new FormData(f));
-    const pTxt = buildNutritionAIPrompt(q);
-    $('#ai-nut-preview').innerHTML = `<div class="prompt-box">${esc(pTxt)}</div>`;
+    $('#ai-nut-preview').innerHTML = `<div class="prompt-box">${esc(buildNutritionAIPrompt(q))}</div>`;
     return;
   }
   else if (a == 'open-tpl') { openTemplatesSheet(); return; }
   else if (a == 'pick-plan' || a == 'plan') {
-    const pid = b.dataset.t; S.plan = pid;
+    const pid = b.dataset.t; S.plan = pid; S.updatedAt = now;
     if (PL[pid]) { S.goal = PL[pid][1]; S.macros = { ...PL[pid][2] }; }
-    else { const cp = (S.customPlans || []).find(x => x.id === pid); if (cp) { S.goal = cp.meals.reduce((s, m) => s + m.k, 0) || 2200; S.macros = { ...cp.macros }; } }
+    else { const cp = (S.customPlans || []).find(x => isAlive(x) && x.id === pid); if (cp) { S.goal = cp.meals.reduce((s, m) => s + m.k, 0) || 2200; S.macros = { ...cp.macros }; } }
     if ($('.ov')) $('.ov').remove();
+    save('user_profile', S.uid);
+    render(); return;
   }
-  else if (a == 'del-cplan') { S.customPlans.splice(i, 1); save(); openRecipesSheet(); return; }
+  else if (a == 'del-cplan') {
+    const id = b.dataset.id || (S.customPlans[i] && S.customPlans[i].id);
+    if (id) { recordTombstone('custom_plan', id); deleteById(S.customPlans, id); save('custom_plan', id, 'delete'); }
+    openRecipesSheet(); return;
+  }
   else if (a == 'apply-tpl') {
     const tpl = ROUTINE_TPL.find(x => x.id === b.dataset.id);
     if (tpl) {
       const s = new Date(), u = new Date(s); u.setMonth(u.getMonth() + 1);
       tpl.sessions.forEach(ses => {
-        S.r.push({ id: uid(), name: ses.name, days: [...ses.days], start: key(s), until: key(u), ex: ses.ex.map(e => ({ ...e, w: true })), updatedAt: Date.now() });
+        const rid = uid();
+        S.r.push({ id: rid, name: ses.name, days: [...ses.days], start: key(s), until: key(u), ex: ses.ex.map(e => ({ ...e, w: true })), updatedAt: now });
+        save('routine', rid);
       });
     }
     if ($('.ov')) $('.ov').remove();
+    render(); return;
   }
-  else if (a == 'usep') { S.meals[k] = [...(S.meals[k] || []).filter(m => m.ok), ...dayMenu(S.plan, wd(new Date())).map(x => ({ ...x, ok: false }))]; }
+  else if (a == 'usep') {
+    const kept = (S.meals[k] || []).filter(m => isAlive(m) && m.ok);
+    const added = dayMenu(S.plan, wd(new Date())).map(x => ({ ...x, id: uid(), ok: false, updatedAt: now }));
+    S.meals[k] = [...kept, ...added];
+    save('meal', k); render(); return;
+  }
   else if (a == 'day') draft.days = draft.days.includes(i) ? draft.days.filter(x => x != i) : [...draft.days, i];
   else if (a == 'rmex') draft.ex.splice(i, 1);
-  else if (a == 'delr') S.r = S.r.filter(r => r.id != b.dataset.id);
-  else if (a == 'delm') S.meals[k].splice(i, 1);
-  else if (a == 'deln') S.n.splice(i, 1);
-  else if (a == 'out') S.user = null;
-  else if (a == 'set-sex') { S.sex = b.dataset.v; }
+  else if (a == 'delr') {
+    const id = b.dataset.id;
+    if (id) { recordTombstone('routine', id); deleteById(S.r, id); save('routine', id, 'delete'); }
+    render(); return;
+  }
+  else if (a == 'delm') {
+    const id = b.dataset.id || (S.meals[k] && S.meals[k][i] && S.meals[k][i].id);
+    if (id && S.meals[k]) { recordTombstone('meal', id); deleteById(S.meals[k], id); save('meal', id, 'delete'); }
+    render(); return;
+  }
+  else if (a == 'deln') {
+    const id = b.dataset.id || (S.n[i] && S.n[i].id);
+    if (id) { recordTombstone('note', id); deleteById(S.n, id); save('note', id, 'delete'); }
+    render(); return;
+  }
+  else if (a == 'out') { S.user = null; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
+  else if (a == 'set-sex') { S.sex = b.dataset.v; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
   else if (a == 'apply-calc') {
-    const n = calcNeedsCompat();
-    if (n) { S.goal = +b.dataset.k; S.macros = { p: n.p, c: n.c, g: n.g }; nav.tab = 'nut'; }
+    const n = calcNeeds();
+    if (n) { S.goal = +b.dataset.k; S.macros = { p: n.p, c: n.c, g: n.g }; S.updatedAt = now; nav.tab = 'nut'; save('user_profile', S.uid); render(); return; }
   }
   else if (a == 'open-settings') { openSettingsSheet(); return; }
-  else if (a == 'cfg-theme') { S.cfg = S.cfg || {}; S.cfg.theme = b.dataset.v; applyTheme(); save(); openSettingsSheet(); return; }
-  else if (a == 'cfg-unit') { S.cfg = S.cfg || {}; S.cfg.unit = b.dataset.v; save(); openSettingsSheet(); render(); return; }
+  else if (a == 'cfg-theme') { S.cfg = S.cfg || {}; S.cfg.theme = b.dataset.v; S.updatedAt = now; applyTheme(); save('user_cfg', S.uid); openSettingsSheet(); return; }
+  else if (a == 'cfg-unit') { S.cfg = S.cfg || {}; S.cfg.unit = b.dataset.v; S.updatedAt = now; save('user_cfg', S.uid); openSettingsSheet(); render(); return; }
   else if (a == 'export-json') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob), aEl = document.createElement('a');
     aEl.href = url; aEl.download = 'iam-futur-respaldo-' + today() + '.json'; aEl.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000); return;
   }
-  else if (a == 'del-photo') { S.photos.splice(i, 1); }
+  else if (a == 'del-photo') {
+    const id = b.dataset.id || (S.photos[i] && S.photos[i].id);
+    if (id) { recordTombstone('photo', id); deleteById(S.photos, id); save('photo', id, 'delete'); }
+    render(); return;
+  }
   else if (a == 'view-photo') {
-    const ph = S.photos[i];
+    const ph = b.dataset.id ? S.photos.find(x => isAlive(x) && String(x.id) === String(b.dataset.id)) : S.photos[i];
     if (ph) openSheet(`<h2>Progreso · ${ph.d}</h2>${ph.w ? `<p class="mut">Peso: ${toU(ph.w)} ${uLbl()}</p>` : ''}<img src="${ph.src}" alt="Foto progreso" style="width:100%;max-height:62vh;object-fit:contain;border-radius:14px"><button type="button" class="btn g" style="width:100%;margin-top:12px" data-a="close">Cerrar</button>`, 'Foto de progreso');
     return;
   }
@@ -154,25 +229,27 @@ CREATE TABLE partner_sessions (id TEXT PRIMARY KEY, link_id TEXT, date TEXT, b_s
   else if (a == 'saver') {
     if (!draft.name.trim() || !draft.days.length || !draft.ex.length) { $('#err').textContent = 'Falta el nombre, al menos un día y un ejercicio.'; return; }
     const s = new Date(), u = new Date(s); if (draft.months > 0) u.setMonth(u.getMonth() + draft.months); else u.setDate(u.getDate() + 6);
-    S.r.push({ id: uid(), name: draft.name.trim(), days: [...draft.days].sort(), start: key(s), until: key(u), ex: draft.ex, updatedAt: Date.now() });
+    const rid = uid();
+    S.r.push({ id: rid, name: draft.name.trim(), days: [...draft.days].sort(), start: key(s), until: key(u), ex: draft.ex, updatedAt: now });
     Object.assign(draft, { name: '', days: [], months: 1, ex: [] });
+    save('routine', rid); render(); return;
   }
   else if (a == 'sug') {
     const L = [['Desayuno: 2 huevos, tostada y fruta', 380, 22, 28, 18], ['Colación: yogur con almendras', 190, 14, 12, 9], ['Comida: pollo, arroz y ensalada', 600, 45, 62, 15], ['Colación: batido de proteína y plátano', 225, 26, 27, 2], ['Cena: pescado con verduras y aguacate', 450, 35, 20, 24], ['Extra: avena con leche', 270, 13, 39, 8], ['Extra: tortillas con frijoles', 330, 14, 55, 4]];
-    const keep = (S.meals[k] || []).filter(m => m.ok); let t = eatenOf(k); const add = [];
-    for (const x of L) { if (t >= S.goal - 200) break; add.push({ n: x[0], k: x[1], pr: x[2], cb: x[3], gr: x[4], ok: false }); t += x[1]; }
+    const keep = (S.meals[k] || []).filter(m => isAlive(m) && m.ok); let t = eatenOf(k); const add = [];
+    for (const x of L) { if (t >= S.goal - 200) break; add.push({ id: uid(), n: x[0], k: x[1], pr: x[2], cb: x[3], gr: x[4], ok: false, updatedAt: now }); t += x[1]; }
     S.meals[k] = [...keep, ...add];
+    save('meal', k); render(); return;
   }
   else return;
+
   save(); render();
 });
 
-import { calcNeeds as calcNeedsCompat } from './state.js';
-
 document.addEventListener('change', e => {
-  const t = e.target, k = today();
+  const t = e.target, k = today(), now = Date.now();
   if (t.dataset.a == 'ck-set' || t.dataset.a == 'sw') {
-    const id = t.dataset.k, [rid, ix] = id.split('|'), r = S.r.find(x => String(x.id) == rid);
+    const id = t.dataset.k, [rid, ix] = id.split('|'), r = S.r.find(x => isAlive(x) && String(x.id) == rid);
     if (!r) return;
     const isShared = S.partner && S.partner.link && String(r.id) === String(S.partner.sharedRid);
     const isTurnB = isShared && ui.turn === 'B';
@@ -188,17 +265,35 @@ document.addEventListener('change', e => {
       st[t.dataset.f][j] = t.value;
     }
     targetSets[k] = targetSets[k] || {};
-    targetSets[k][id] = { n: st.ex.n, s: st.sCount, done: st.done, v: st.v, reps: st.reps, updatedAt: Date.now() };
+    targetSets[k][id] = { id, n: st.ex.n, s: st.sCount, done: st.done, v: st.v, reps: st.reps, updatedAt: now };
     if (!isTurnB) {
       if (st.done.every(Boolean)) (S.done[k] = S.done[k] || {})[id] = true;
       else if (S.done[k]) delete S.done[k][id];
     }
-    save(isTurnB ? 'partner_set' : 'workout_set', id);
+    save(isTurnB ? 'partner_set' : 'workout_set', `${k}:${id}`);
     if (t.dataset.a == 'ck-set') render();
     return;
   }
-  else if (t.dataset.a == 'mk') S.meals[k][+t.dataset.i].ok = t.checked;
-  else if (t.dataset.a == 'oc') S.meta.o.find(x => x.id == t.dataset.id).c = +t.value;
+  else if (t.dataset.a == 'mk') {
+    const list = S.meals[k] || [];
+    const meal = t.dataset.id ? list.find(x => isAlive(x) && String(x.id) === String(t.dataset.id)) : list[+t.dataset.i];
+    if (!meal) return;
+    if (!meal.id) meal.id = uid();
+    meal.ok = t.checked;
+    meal.updatedAt = now;
+    save('meal', meal.id);
+    render();
+    return;
+  }
+  else if (t.dataset.a == 'oc') {
+    const obj = S.meta.o.find(x => isAlive(x) && String(x.id) === String(t.dataset.id));
+    if (!obj) return;
+    obj.c = +t.value;
+    obj.updatedAt = now;
+    save('goal_item', obj.id);
+    render();
+    return;
+  }
   else if (t.dataset.a == 'import-json') {
     const fl = t.files[0]; if (!fl) return;
     const rd = new FileReader();
@@ -206,7 +301,10 @@ document.addEventListener('change', e => {
       try {
         const parsed = JSON.parse(rd.result);
         if (parsed && typeof parsed === 'object') {
-          Object.assign(S, parsed); applyTheme(); save();
+          Object.assign(S, parsed);
+          normalizeState(S);
+          applyTheme();
+          save('import', S.uid);
           if ($('.ov')) $('.ov').remove();
           render();
         }
@@ -214,15 +312,16 @@ document.addEventListener('change', e => {
     };
     rd.readAsText(fl); return;
   }
-  else return;
-  save(); render();
 });
 
 document.addEventListener('submit', e => {
-  e.preventDefault(); sync(); const f = e.target, d = Object.fromEntries(new FormData(f)), k = today(), t = f.dataset.f;
+  e.preventDefault(); sync();
+  const f = e.target, d = Object.fromEntries(new FormData(f)), k = today(), t = f.dataset.f, now = Date.now();
+
   if (t == 'login') {
     const isFirstLogin = !(S.consent && S.consent.accepted);
     S.user = d.u.trim() || 'atleta'; S.sex = d.sex || 'm'; S.age = +d.age || 30;
+    S.updatedAt = now;
     if (!S.uid) S.uid = uid();
     if (isFirstLogin) {
       S.consent = { accepted: true, d: k, v: '3.0' };
@@ -233,6 +332,7 @@ document.addEventListener('submit', e => {
       ui.onboarding = false;
       nav.tab = 'hoy';
     }
+    save('user_profile', S.uid); render(); return;
   }
   else if (t == 'ai-rut') {
     draftSmartRoutineFromAnswers(d);
@@ -244,44 +344,84 @@ document.addEventListener('submit', e => {
   else if (t == 'ai-nut') {
     generateSmartMealPlanFromAnswers(d);
     closeModals();
-    save('ai_nutrition_plan', S.plan);
+    save('custom_plan', S.plan || 'ai');
     render();
     return;
   }
   else if (t == 'partner') {
-    S.partner.link = { id: uid(), name: d.pname.trim() || 'Partner', sex: d.psex || 'f', months: +d.pmonths || 1, code: 'FUTUR-' + Math.random().toString(36).slice(2, 6).toUpperCase(), start: k, updatedAt: Date.now() };
-    S.partner.sharedRid = d.prid || (S.r[0] ? S.r[0].id : null);
-    save('partner_link', S.partner.link.id);
+    const linkId = uid();
+    S.partner.link = { id: linkId, name: d.pname.trim() || 'Partner', sex: d.psex || 'f', months: +d.pmonths || 1, code: 'FUTUR-' + Math.random().toString(36).slice(2, 6).toUpperCase(), start: k, updatedAt: now };
+    S.partner.sharedRid = d.prid || ((S.r || []).find(isAlive) ? S.r.find(isAlive).id : null);
+    S.partner.updatedAt = now;
+    save('partner_link', linkId); render(); return;
   }
-  else if (t == 'profile') { S.age = +d.age || 30; S.h = +d.h || null; }
+  else if (t == 'profile') { S.age = +d.age || 30; S.h = +d.h || null; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
   else if (t == 'photo') {
     const fl = f.pic.files[0]; if (!fl) return;
-    compressPhoto(fl, src => { const lw = S.w[S.w.length - 1]; S.photos.unshift({ d: k, src, w: lw ? lw.v : null }); save(); render(); });
+    compressPhoto(fl, src => {
+      const aliveW = (S.w || []).filter(isAlive);
+      const lw = aliveW[aliveW.length - 1];
+      const pid = uid();
+      S.photos.unshift({ id: pid, d: k, src, w: lw ? lw.v : null, updatedAt: Date.now() });
+      save('photo', pid); render();
+    });
     return;
   }
-  else if (t == 'meal') (S.meals[k] = S.meals[k] || []).push({ id: uid(), n: d.n.trim(), p: d.p.trim(), k: +d.k || 0, pr: +d.pr || 0, cb: +d.cb || 0, gr: +d.gr || 0, ok: true, updatedAt: Date.now() });
-  else if (t == 'goal') { S.goal = +d.g || 2200; S.macros = { p: +d.mp || 150, c: +d.mc || 220, g: +d.mg || 70 }; }
+  else if (t == 'meal') {
+    const mid = uid();
+    (S.meals[k] = S.meals[k] || []).push({ id: mid, n: d.n.trim(), p: d.p.trim(), k: +d.k || 0, pr: +d.pr || 0, cb: +d.cb || 0, gr: +d.gr || 0, ok: true, updatedAt: now });
+    save('meal', mid); render(); return;
+  }
+  else if (t == 'goal') {
+    S.goal = +d.g || 2200; S.macros = { p: +d.mp || 150, c: +d.mc || 220, g: +d.mg || 70 };
+    S.updatedAt = now;
+    save('user_profile', S.uid); render(); return;
+  }
   else if (t == 'cplan') {
     const lines = d.items.split('\n').map(l => l.trim()).filter(Boolean);
     const meals = lines.map(l => { const pts = l.split('|').map(x => x.trim()); return { n: pts[0] || 'Comida', k: +pts[1] || 300, p: '', pr: +pts[2] || 0, cb: +pts[3] || 0, gr: +pts[4] || 0 }; });
     const id = uid();
-    S.customPlans.push({ id, name: d.name.trim(), macros: { p: +d.p || 150, c: +d.c || 220, g: +d.g || 70 }, meals });
+    S.customPlans.push({ id, name: d.name.trim(), macros: { p: +d.p || 150, c: +d.c || 220, g: +d.g || 70 }, meals, updatedAt: now });
     S.plan = id; S.goal = meals.reduce((a, x) => a + x.k, 0) || 2200; S.macros = { p: +d.p || 150, c: +d.c || 220, g: +d.g || 70 };
+    S.updatedAt = now;
     if ($('.ov')) $('.ov').remove();
+    save('custom_plan', id); render(); return;
   }
-  else if (t == 'h') S.h = +d.h || null;
-  else if (t == 'mn') S.meta.n = d.n.trim();
-  else if (t == 'ob') S.meta.o.push({ id: uid(), t: d.t.trim(), a: +d.a, m: +d.m, c: +d.a, u: d.u.trim() });
-  else if (t == 'ex') { draft.ex.push({ n: d.n.trim(), s: +d.s || 3, r: +d.r || 10, kg: d.kg || '', w: true }); ui.exOpen = false; }
+  else if (t == 'h') { S.h = +d.h || null; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
+  else if (t == 'mn') { S.meta.n = d.n.trim(); S.updatedAt = now; save('user_profile', S.uid); render(); return; }
+  else if (t == 'ob') {
+    const oid = uid();
+    S.meta.o.push({ id: oid, t: d.t.trim(), a: +d.a, m: +d.m, c: +d.a, u: d.u.trim(), updatedAt: now });
+    save('goal_item', oid); render(); return;
+  }
+  else if (t == 'ex') { draft.ex.push({ n: d.n.trim(), s: +d.s || 3, r: +d.r || 10, kg: d.kg || '', w: true }); ui.exOpen = false; render(); return; }
   else if (t == 'cx') {
-    const fl = f.img.files[0], add = u => { S.cx.push({ n: d.n.trim(), m1: d.m1 ? [d.m1] : [], m2: [], d: d.d.trim(), i: u || '' }); save(); render(); };
+    const fl = f.img.files[0];
+    const add = u => {
+      const cid = uid();
+      S.cx.push({ id: cid, n: d.n.trim(), m1: d.m1 ? [d.m1] : [], m2: [], d: d.d.trim(), i: u || '', updatedAt: Date.now() });
+      save('custom_exercise', cid); render();
+    };
     if (fl) { if (fl.size > 400000) { $('#cxe').textContent = 'La imagen pesa más de 400 KB.'; return; } const rd = new FileReader(); rd.onload = () => add(rd.result); rd.readAsDataURL(fl); return; }
     add(); return;
   }
-  else if (t == 'w') { const kgVal = fromU(+d.v); const i = S.w.findIndex(x => x.d == k), o = { id: uid(), d: k, v: kgVal, updatedAt: Date.now() }; if (i >= 0) S.w[i] = o; else S.w.push(o); }
-  else if (t == 'm') S.m.push({ id: uid(), d: k, pe: d.pe || '–', ci: d.ci || '–', ca: d.ca || '–', br: d.br || '–', updatedAt: Date.now() });
-  else if (t == 'n') S.n.unshift({ d: k, t: d.t.trim() });
-  save(); render();
+  else if (t == 'w') {
+    const kgVal = fromU(+d.v), idx = S.w.findIndex(x => isAlive(x) && x.d == k);
+    const wid = idx >= 0 && S.w[idx].id ? S.w[idx].id : uid();
+    const o = { id: wid, d: k, v: kgVal, updatedAt: now };
+    if (idx >= 0) S.w[idx] = o; else S.w.push(o);
+    save('weight', wid); render(); return;
+  }
+  else if (t == 'm') {
+    const mid = uid();
+    S.m.push({ id: mid, d: k, pe: d.pe || '–', ci: d.ci || '–', ca: d.ca || '–', br: d.br || '–', updatedAt: now });
+    save('measure', mid); render(); return;
+  }
+  else if (t == 'n') {
+    const nid = uid();
+    S.n.unshift({ id: nid, d: k, t: d.t.trim(), updatedAt: now });
+    save('note', nid); render(); return;
+  }
 });
 
 const modalObs = new MutationObserver(syncModalLock);
@@ -313,5 +453,10 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-render();
+window.S = S;
+window.save = save;
+window.buildD1Payload = buildD1Payload;
+window.syncState = syncState;
+window.__IFM__ = { S, save, buildD1Payload, syncState, recordTombstone, normalizeState };
 
+render();

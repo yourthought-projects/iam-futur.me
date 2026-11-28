@@ -1,4 +1,4 @@
-import { S, key, today, nz } from './state.js';
+import { S, key, today, nz, isAlive } from './state.js';
 import { MUSCLES, getExMeta } from './catalog.js';
 
 export const PT_BADGES = [
@@ -17,14 +17,20 @@ export function evalPartnerStats() {
   dates.forEach(d => {
     const aDay = S.sets[d] || {}, bDay = S.partner.bSets[d] || {};
     let aOk = 0, aTot = 0, bOk = 0, bTot = 0;
-    Object.values(aDay).forEach(e => (e.done || []).forEach((ok, i) => {
-      aTot++;
-      if (ok) { aOk++; teamKg += (parseFloat((e.v || [])[i]) || 0) * (parseInt((e.reps || [])[i]) || 1); }
-    }));
-    Object.values(bDay).forEach(e => (e.done || []).forEach((ok, i) => {
-      bTot++;
-      if (ok) { bOk++; teamKg += (parseFloat((e.v || [])[i]) || 0) * (parseInt((e.reps || [])[i]) || 1); }
-    }));
+    Object.values(aDay).forEach(e => {
+      if (!isAlive(e)) return;
+      (e.done || []).forEach((ok, i) => {
+        aTot++;
+        if (ok) { aOk++; teamKg += (parseFloat((e.v || [])[i]) || 0) * (parseInt((e.reps || [])[i]) || 1); }
+      });
+    });
+    Object.values(bDay).forEach(e => {
+      if (!isAlive(e)) return;
+      (e.done || []).forEach((ok, i) => {
+        bTot++;
+        if (ok) { bOk++; teamKg += (parseFloat((e.v || [])[i]) || 0) * (parseInt((e.reps || [])[i]) || 1); }
+      });
+    });
     if (aOk > 0 && bOk > 0) {
       sessions++;
       if (aOk === aTot && bOk === bTot && aTot > 0) syncCount++;
@@ -65,7 +71,7 @@ export function getPRMap(sourceSets = S.sets, includeLegacy = true) {
   };
   Object.entries(sourceSets || {}).forEach(([d, dayObj]) => {
     Object.values(dayObj).forEach(entry => {
-      if (!entry || !entry.n) return;
+      if (!isAlive(entry) || !entry.n) return;
       const vs = entry.v || [], rs = entry.reps || [], dn = entry.done;
       vs.forEach((kg, idx) => { if (!dn || dn[idx]) consider(entry.n, kg, rs[idx] || 10, d); });
     });
@@ -73,7 +79,7 @@ export function getPRMap(sourceSets = S.sets, includeLegacy = true) {
   if (includeLegacy) Object.entries(S.done).forEach(([d, dayDone]) => {
     Object.entries(dayDone).forEach(([id, ok]) => {
       if (!ok) return;
-      const [rid, ix] = id.split('|'), r = S.r.find(x => String(x.id) == rid);
+      const [rid, ix] = id.split('|'), r = S.r.find(x => isAlive(x) && String(x.id) == rid);
       if (r && r.ex[+ix] && r.ex[+ix].kg) consider(r.ex[+ix].n, r.ex[+ix].kg, r.ex[+ix].r || 10, d);
     });
   });
@@ -87,7 +93,7 @@ export function getDailyStats() {
 
   Object.entries(S.sets).forEach(([d, dayObj]) => {
     Object.entries(dayObj).forEach(([id, entry]) => {
-      if (!entry) return;
+      if (!isAlive(entry)) return;
       const dn = Array.isArray(entry.done) ? entry.done : [];
       const vs = entry.v || [], rs = entry.reps || [];
       let completed = 0, vol = 0;
@@ -104,7 +110,7 @@ export function getDailyStats() {
   Object.entries(S.done).forEach(([d, dayDone]) => {
     Object.entries(dayDone).forEach(([id, ok]) => {
       if (!ok || countedIds.has(d + '|' + id)) return;
-      const [rid, ix] = id.split('|'), r = S.r.find(x => String(x.id) == rid);
+      const [rid, ix] = id.split('|'), r = S.r.find(x => isAlive(x) && String(x.id) == rid);
       const ex = r && r.ex[+ix];
       const s = ex ? (+ex.s || 3) : 3, rp = ex ? (+ex.r || 10) : 10, kg = ex ? (parseFloat(ex.kg) || 0) : 0;
       const st = ensure(d); st.sets += s; st.vol += Math.round(s * rp * kg); st.exCount += 1;
@@ -115,8 +121,10 @@ export function getDailyStats() {
 
 export function getNutritionStats() {
   const stats = {};
-  Object.entries(S.meals).forEach(([d, list]) => {
-    if (!Array.isArray(list) || !list.length) return;
+  Object.entries(S.meals).forEach(([d, rawList]) => {
+    if (!Array.isArray(rawList)) return;
+    const list = rawList.filter(isAlive);
+    if (!list.length) return;
     const totalItems = list.length;
     const doneItems = list.filter(m => m.ok).length;
     const kc = list.filter(m => m.ok).reduce((a, m) => a + (+m.k || 0), 0);
@@ -142,7 +150,7 @@ export function getMuscleLoad(daysLimit) {
   Object.entries(S.sets).forEach(([d, dayObj]) => {
     if (daysLimit && d < cutKey) return;
     Object.entries(dayObj).forEach(([id, entry]) => {
-      if (!entry || !entry.n) return;
+      if (!isAlive(entry) || !entry.n) return;
       const dn = Array.isArray(entry.done) ? entry.done : [];
       const vs = entry.v || [], rs = entry.reps || [];
       let c = 0, vol = 0;
@@ -155,13 +163,13 @@ export function getMuscleLoad(daysLimit) {
     if (daysLimit && d < cutKey) return;
     Object.entries(dayDone).forEach(([id, ok]) => {
       if (!ok || countedIds.has(d + '|' + id)) return;
-      const [rid, ix] = id.split('|'), r = S.r.find(x => String(x.id) == rid);
+      const [rid, ix] = id.split('|'), r = S.r.find(x => isAlive(x) && String(x.id) == rid);
       const ex = r && r.ex[+ix];
       if (ex) apply(ex.n, +ex.s || 3, (+ex.s || 3) * (+ex.r || 10) * (parseFloat(ex.kg) || 0));
     });
   });
 
-  S.r.forEach(r => {
+  (S.r || []).filter(isAlive).forEach(r => {
     const freq = Math.max(1, r.days.length) * (daysLimit === 30 ? 4.3 : 1);
     r.ex.forEach(ex => {
       const meta = getExMeta(ex.n), s = (+ex.s || 3) * freq;
@@ -172,4 +180,3 @@ export function getMuscleLoad(daysLimit) {
 
   return load;
 }
-
