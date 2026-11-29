@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v3.0.7';
+const CACHE_VERSION = 'v3.0.8';
 const CACHE_NAME = `iam-futur-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [

@@ -785,6 +785,13 @@ export function login() {
   </section></main>`;
 }
 
+const SPOTTER_MSGS = [
+  'Dale ánimos en las últimas repeticiones y cuida su postura.',
+  'Modo Spotter activo: hoy se levanta en equipo.',
+  'Aprovecha para respirar, hidratarte y ajustar tus discos.',
+  'Tu apoyo cuenta tanto como el peso en la barra. ¡Vamos equipo!'
+];
+
 export function hoy() {
   const k = today(), rs = routinesOn(k), ms = (S.meals[k] || []).filter(isAlive), prMapA = getPRMap(S.sets, true), prMapB = getPRMap(S.partner.bSets, false);
   const pt = S.partner && S.partner.link ? S.partner.link : null;
@@ -847,28 +854,50 @@ export function hoy() {
       }
       const actEx = r.ex[actIx], actSt = activeStates[actIx];
       const exPR = actEx ? (isTurnB ? prMapB[nz(actEx.n)] : prMapA[nz(actEx.n)]) : null;
+      const showYourTurnToast = isShared && !isTurnB && ui.turnBannerUntil && Date.now() < ui.turnBannerUntil;
+      let spotterHTML = '';
+      if (isTurnB && actEx && actSt) {
+        const nextIdx = actSt.done.findIndex(d => !d);
+        const curSetIdx = nextIdx >= 0 ? nextIdx : actSt.sCount - 1;
+        const doneBoth = statesA.reduce((a, s) => a + s.done.filter(Boolean).length, 0) + statesB.reduce((a, s) => a + s.done.filter(Boolean).length, 0);
+        const spotterMsg = SPOTTER_MSGS[doneBoth % SPOTTER_MSGS.length];
+        const kgTxt = actSt.v[curSetIdx] ? `${actSt.v[curSetIdx]} kg × ` : '';
+        const repsTxt = `${actSt.reps[curSetIdx] || 10} reps`;
+        const restTxt = rem > 0 ? ` · ⏱ Descanso ${Math.floor(rem / 60)}:${pad(rem % 60)}` : '';
+        spotterHTML = `<div class="spotter-box">
+          <h4>🤝 Turno de ${esc(pt.name)} · ¡Es tu momento de apoyar!</h4>
+          <p>${esc(spotterMsg)}</p>
+          <div class="spotter-meta"><span>Serie ${curSetIdx + 1}/${actSt.sCount} · ${esc(kgTxt + repsTxt)}${restTxt}</span></div>
+          <div class="fl" style="margin:10px 0 0">
+            <button type="button" class="btn sm g" data-a="pt-turn" data-t="A">Tomar mi turno</button>
+            <button type="button" class="btn sm g" data-a="pt-refresh">↻ Actualizar</button>
+          </div>
+        </div>`;
+      }
 
       return `<div style="display:flex;justify-content:space-between;align-items:center">
         <h3 style="margin:6px 0;${isTurnB ? 'color:var(--pt)' : ''}">${esc(r.name)}</h3>
         <span class="mut" style="margin:0;font-weight:700">${doneSets}/${totalSets} series</span>
       </div>
+      ${showYourTurnToast ? `<div class="turn-toast">⚡ ¡Tu turno! ${esc(pt.name)} completó su serie.</div>` : ''}
       ${isShared ? `<div class="turn-sw">
         <button type="button" class="${ui.turn !== 'B' ? 'on-a' : ''}" data-a="pt-turn" data-t="A">● ${esc(displayName())} (${statesA.reduce((a, s) => a + s.done.filter(Boolean).length, 0)}/${statesA.reduce((a, s) => a + s.sCount, 0)})</button>
         <button type="button" class="${ui.turn === 'B' ? 'on-b' : ''}" data-a="pt-turn" data-t="B">● ${esc(pt.name)} (${statesB.reduce((a, s) => a + s.done.filter(Boolean).length, 0)}/${statesB.reduce((a, s) => a + s.sCount, 0)})</button>
       </div>` : `<p class="mut" style="margin:0 0 6px;font-size:12px">Toca cualquier anillo para entrenar en orden o rotar en circuito:</p>`}
       <div class="rings-wrap">${r.ex.map((e, i) => renderRadialRing(e, statesA[i], i === actIx, isShared ? statesB[i] : null, isTurnB)).join('')}</div>
-      ${actEx ? `<div class="set-panel" style="${isTurnB ? 'border-color:var(--pt-mid)' : ''}">
+      ${spotterHTML}
+      ${actEx ? `<div class="set-panel ${isTurnB ? 'spotter-lock' : ''}" style="${isTurnB ? 'border-color:var(--pt-mid)' : ''}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <button type="button" class="lk" data-a="view" data-n="${esc(actEx.n)}">${esc(actEx.n)} ⓘ</button>
+          <button type="button" class="lk" data-a="view" data-n="${esc(actEx.n)}" ${isTurnB ? 'disabled' : ''}>${esc(actEx.n)} ⓘ</button>
           ${exPR ? `<span class="${isTurnB ? 'pt-pill' : 'pr-pill'}" style="margin:0">PR ${isTurnB ? esc(pt.name) : ''}: ${exPR.kg}kg×${exPR.reps}</span>` : ''}
         </div>
         ${Array.from({ length: actSt.sCount }, (_, j) => `<div class="set-row">
           <span class="set-num">${j + 1}</span>
-          <input type="number" step="0.5" inputmode="decimal" class="set-in" data-a="sw" data-f="v" data-k="${actSt.id}" data-j="${j}" value="${esc(actSt.v[j])}" placeholder="kg" aria-label="Kg serie ${j + 1}">
+          <input type="number" step="0.5" inputmode="decimal" class="set-in" data-a="sw" data-f="v" data-k="${actSt.id}" data-j="${j}" value="${esc(actSt.v[j])}" placeholder="kg" aria-label="Kg serie ${j + 1}" ${isTurnB ? 'disabled' : ''}>
           <span class="mut" style="margin:0">kg ×</span>
-          <input type="number" inputmode="numeric" class="set-in" data-a="sw" data-f="reps" data-k="${actSt.id}" data-j="${j}" value="${esc(actSt.reps[j])}" placeholder="reps" aria-label="Reps serie ${j + 1}">
+          <input type="number" inputmode="numeric" class="set-in" data-a="sw" data-f="reps" data-k="${actSt.id}" data-j="${j}" value="${esc(actSt.reps[j])}" placeholder="reps" aria-label="Reps serie ${j + 1}" ${isTurnB ? 'disabled' : ''}>
           <span class="mut" style="margin:0">reps</span>
-          <input type="checkbox" style="${isTurnB ? 'accent-color:var(--pt)' : ''}" data-a="ck-set" data-k="${actSt.id}" data-j="${j}" ${actSt.done[j] ? 'checked' : ''} aria-label="Completar serie ${j + 1}">
+          <input type="checkbox" style="${isTurnB ? 'accent-color:var(--pt)' : ''}" data-a="ck-set" data-k="${actSt.id}" data-j="${j}" ${actSt.done[j] ? 'checked' : ''} aria-label="Completar serie ${j + 1}" ${isTurnB ? 'disabled' : ''}>
         </div>`).join('')}
       </div>` : ''}`;
     }).join('') : '<p class="mut">Hoy toca descanso. Programa una rutina en Ejercicios.</p>'}

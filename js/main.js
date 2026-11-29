@@ -13,6 +13,66 @@ import {
 } from './views.js';
 
 let timerIv = null;
+let partnerPollIv = null;
+let lastPartnerDoneCount = 0;
+
+function countPartnerDoneToday() {
+  const bDay = (S.partner && S.partner.bSets && S.partner.bSets[today()]) || {};
+  return Object.values(bDay).reduce((sum, entry) => {
+    if (!entry || !Array.isArray(entry.done)) return sum;
+    return sum + entry.done.filter(Boolean).length;
+  }, 0);
+}
+
+function stopPartnerPolling() {
+  if (partnerPollIv) {
+    clearInterval(partnerPollIv);
+    partnerPollIv = null;
+  }
+}
+
+function unlockYourTurn() {
+  stopPartnerPolling();
+  ui.turn = 'A';
+  ui.turnBannerUntil = Date.now() + 4500;
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(120);
+  }
+  render();
+  setTimeout(() => {
+    if (ui.turnBannerUntil && Date.now() >= ui.turnBannerUntil) {
+      ui.turnBannerUntil = 0;
+      if (nav.tab === 'hoy') render();
+    }
+  }, 4600);
+}
+
+function syncPartnerPolling() {
+  const shouldPoll = nav.tab === 'hoy' && !!(S.partner && S.partner.link) && ui.turn === 'B';
+  if (!shouldPoll) {
+    stopPartnerPolling();
+    return;
+  }
+  if (partnerPollIv) return;
+  lastPartnerDoneCount = countPartnerDoneToday();
+  partnerPollIv = setInterval(async () => {
+    if (nav.tab !== 'hoy' || !(S.partner && S.partner.link) || ui.turn !== 'B') {
+      stopPartnerPolling();
+      return;
+    }
+    if (document.visibilityState !== 'visible') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!S.account) return;
+    const res = await syncState().catch(() => ({ ok: false }));
+    if (res && res.ok) {
+      const nowDone = countPartnerDoneToday();
+      if (nowDone > lastPartnerDoneCount) {
+        lastPartnerDoneCount = nowDone;
+        unlockYourTurn();
+      }
+    }
+  }, 6000);
+}
 
 function startTimer(sec) {
   ui.timerEnd = Date.now() + sec * 1000;
@@ -64,7 +124,7 @@ document.addEventListener('click', e => {
 
   if (a == 'close') { if (b.classList.contains('ov') && e.target !== b) return; $('.ov').remove(); return; }
   else if (a == 'view' || a == 'viewf') { const n = a == 'view' ? b.dataset.n : $('#exn').value.trim(); if (n) { if ($('.ov')) $('.ov').remove(); openM(n); } return; }
-  else if (a == 'tab') { if ($('.ov')) $('.ov').remove(); nav.tab = b.dataset.t; }
+  else if (a == 'tab') { if ($('.ov')) $('.ov').remove(); nav.tab = b.dataset.t; syncPartnerPolling(); }
   else if (a == 'finish-ob') { ui.obStep = 'ej'; nav.tab = 'ej'; }
   else if (a == 'stay-ej') { ui.onboarding = false; nav.tab = 'ej'; }
   else if (a == 'finish-all-ob') { ui.obStep = 'hoy'; nav.tab = 'hoy'; }
@@ -72,7 +132,29 @@ document.addEventListener('click', e => {
   else if (a == 'stay-nut') { ui.nutTour = false; ui.onboarding = false; nav.tab = 'nut'; }
   else if (a == 'go-his-tour') { ui.nutTour = false; ui.onboarding = false; nav.tab = 'his'; }
   else if (a == 'sel-ring') { ui.ringIdx[b.dataset.r] = i; }
-  else if (a == 'pt-turn') { ui.turn = b.dataset.t; }
+  else if (a == 'pt-turn') {
+    ui.turn = b.dataset.t;
+    if (ui.turn === 'A') ui.turnBannerUntil = 0;
+    syncPartnerPolling();
+    render();
+    return;
+  }
+  else if (a == 'pt-refresh') {
+    const prevDone = countPartnerDoneToday();
+    const prevTxt = b.textContent;
+    b.textContent = '↻ ...';
+    syncState().then(res => {
+      if (res && res.ok && ui.turn === 'B' && countPartnerDoneToday() > prevDone) {
+        unlockYourTurn();
+      } else {
+        if (b.isConnected) b.textContent = prevTxt;
+        render();
+      }
+    }).catch(() => {
+      if (b.isConnected) b.textContent = prevTxt;
+    });
+    return;
+  }
   else if (a == 'pt-share') {
     S.partner.sharedRid = b.dataset.id;
     S.partner.updatedAt = now;
@@ -106,6 +188,7 @@ document.addEventListener('click', e => {
     S.partner.sharedRid = null;
     S.partner.updatedAt = now;
     ui.turn = 'A';
+    stopPartnerPolling();
     save('partner_link', prevId, 'delete');
     render();
     return;
@@ -284,6 +367,7 @@ document.addEventListener('click', e => {
       ui.onboarding = false;
       ui.nutTour = false;
       S.account = null;
+      stopPartnerPolling();
       persistLocal();
       if (hadAccount) await authSession('logout').catch(() => {});
       render();
@@ -409,7 +493,10 @@ document.addEventListener('change', e => {
       else if (S.done[k]) delete S.done[k][id];
     }
     save(isTurnB ? 'partner_set' : 'workout_set', `${k}:${id}`);
-    if (t.dataset.a == 'ck-set') render();
+    if (t.dataset.a == 'ck-set') {
+      syncPartnerPolling();
+      render();
+    }
     return;
   }
   else if (t.dataset.a == 'mk') {
