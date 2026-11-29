@@ -80,6 +80,25 @@ document.addEventListener('click', e => {
     render();
     return;
   }
+  else if (a == 'pt-copy') {
+    const code = b.dataset.code || '';
+    if (!code) return;
+    const done = () => {
+      const prev = b.textContent;
+      b.textContent = '✓ Copiado';
+      setTimeout(() => { if (b.isConnected) b.textContent = prev; }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done).catch(() => {});
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch {}
+      ta.remove();
+    }
+    return;
+  }
   else if (a == 'pt-unlink') {
     const prevId = (S.partner.link && S.partner.link.id) || 'unlink';
     if (S.partner.link && S.partner.link.id) recordTombstone('partner_link', S.partner.link.id);
@@ -489,6 +508,53 @@ document.addEventListener('submit', e => {
     S.partner.sharedRid = d.prid || ((S.r || []).find(isAlive) ? S.r.find(isAlive).id : null);
     S.partner.updatedAt = now;
     save('partner_link', linkId); render(); return;
+  }
+  else if (t == 'partner-join') {
+    const code = (d.code || '').trim().toUpperCase();
+    const msgEl = $('#pt-join-msg');
+    if (!code) return;
+    if (msgEl) msgEl.textContent = 'Buscando equipo...';
+    fetch('/api/partner', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'join', code })
+    })
+      .then(async res => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.ok) {
+          if (msgEl) msgEl.textContent = (data && data.error) || 'No se pudo unir al equipo.';
+          return;
+        }
+        const lnk = data.link;
+        S.partner.link = {
+          id: lnk.id,
+          name: lnk.name || 'Partner',
+          sex: lnk.sex || 'm',
+          months: lnk.months || 1,
+          code: lnk.code,
+          start: lnk.start || k,
+          updatedAt: lnk.updatedAt || Date.now()
+        };
+        const sr = data.sharedRoutine;
+        if (sr && sr.id) {
+          const existing = (S.r || []).find(x => isAlive(x) && String(x.id) === String(sr.id));
+          if (!existing) {
+            S.r.push({ ...sr, updatedAt: sr.updatedAt || Date.now() });
+          } else if ((sr.updatedAt || 0) > (existing.updatedAt || 0)) {
+            Object.assign(existing, sr);
+          }
+        }
+        S.partner.sharedRid = lnk.sharedRid || (sr ? sr.id : null);
+        S.partner.updatedAt = Date.now();
+        save('partner_link', lnk.id, 'upsert');
+        render();
+        syncState().then(sRes => { if (sRes.ok) render(); }).catch(() => {});
+      })
+      .catch(() => {
+        if (msgEl) msgEl.textContent = 'Sin conexión. Necesitas red para unirte con un código.';
+      });
+    return;
   }
   else if (t == 'profile') {
     const nameVal = typeof d.name === 'string' ? d.name.trim() : '';

@@ -341,7 +341,10 @@ export async function onRequest(context) {
         }
         const sessId = `${linkId}:state`;
         const ptTs = asNum(pt.updatedAt, linkTs);
-        if (await shouldApplyUpsert(db, 'partner_sessions', sessId, userId, 'partner_set', ptTs)) {
+        const existingSess = await db.prepare(
+          'SELECT updated_at, deleted_at FROM partner_sessions WHERE id = ? AND link_id = ?'
+        ).bind(sessId, linkId).first();
+        if (!existingSess || (ptTs > asNum(existingSess.updated_at, 0) && ptTs > asNum(existingSess.deleted_at, 0))) {
           await db.prepare(
             `INSERT INTO partner_sessions (id, link_id, user_id, date, b_sets_json, wod_json, badges_json, updated_at, deleted_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
@@ -368,8 +371,16 @@ export async function onRequest(context) {
   const goalRows = (await db.prepare('SELECT * FROM goals WHERE user_id = ? AND updated_at > ? AND deleted_at IS NULL').bind(userId, lastSyncAt).all()).results || [];
   const planRows = (await db.prepare('SELECT * FROM custom_plans WHERE user_id = ? AND updated_at > ? AND deleted_at IS NULL').bind(userId, lastSyncAt).all()).results || [];
   const cxRows = (await db.prepare('SELECT * FROM custom_exercises WHERE user_id = ? AND updated_at > ? AND deleted_at IS NULL').bind(userId, lastSyncAt).all()).results || [];
-  const linkRow = await db.prepare('SELECT * FROM partner_links WHERE (user_a_id = ? OR user_b_id = ?) AND updated_at > ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1').bind(userId, userId, lastSyncAt).first();
+  const linkRow = await db.prepare('SELECT * FROM partner_links WHERE (user_a_id = ? OR user_b_id = ?) AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1').bind(userId, userId).first();
   const tombRows = (await db.prepare('SELECT entity, ref_id, deleted_at FROM tombstones WHERE user_id = ? AND deleted_at > ?').bind(userId, lastSyncAt).all()).results || [];
+
+  const mergedRoutines = [...routineRows];
+  if (linkRow && linkRow.shared_rid && !mergedRoutines.some(r => String(r.id) === String(linkRow.shared_rid))) {
+    const sharedRow = await db.prepare(
+      'SELECT * FROM routines WHERE id = ? AND deleted_at IS NULL AND updated_at > ?'
+    ).bind(linkRow.shared_rid, lastSyncAt).first();
+    if (sharedRow) mergedRoutines.push(sharedRow);
+  }
 
   const setsMap = {};
   for (const row of setRows) {
@@ -400,19 +411,29 @@ export async function onRequest(context) {
 
   let partnerChange = null;
   if (linkRow) {
-    const sessRow = await db.prepare('SELECT * FROM partner_sessions WHERE link_id = ? ORDER BY updated_at DESC LIMIT 1').bind(linkRow.id).first();
-    partnerChange = {
-      link: {
-        id: linkRow.id, name: linkRow.partner_name, sex: linkRow.partner_sex,
-        months: linkRow.cycle_months, code: linkRow.invite_code, start: linkRow.start_date,
-        updatedAt: linkRow.updated_at
-      },
-      sharedRid: linkRow.shared_rid,
-      bSets: sessRow ? safeJsonParse(sessRow.b_sets_json, {}) : {},
-      wod: sessRow ? safeJsonParse(sessRow.wod_json, null) : null,
-      badges: sessRow ? safeJsonParse(sessRow.badges_json, []) : [],
-      updatedAt: Math.max(linkRow.updated_at, sessRow ? sessRow.updated_at : 0)
-    };
+    const sessRow = await db.prepare('SELECT * FROM partner_sessions WHERE link_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1').bind(linkRow.id).first();
+    const maxPtTs = Math.max(asNum(linkRow.updated_at, 0), sessRow ? asNum(sessRow.updated_at, 0) : 0);
+    if (maxPtTs > lastSyncAt) {
+      let displayPartnerName = linkRow.partner_name;
+      let displayPartnerSex = linkRow.partner_sex;
+      if (linkRow.user_b_id && linkRow.user_b_id === userId) {
+        const userARow = await db.prepare('SELECT name, sex FROM users WHERE id = ?').bind(linkRow.user_a_id).first();
+        if (userARow && userARow.name) displayPartnerName = userARow.name;
+        if (userARow && userARow.sex) displayPartnerSex = userARow.sex;
+      }
+      partnerChange = {
+        link: {
+          id: linkRow.id, name: displayPartnerName, sex: displayPartnerSex,
+          months: linkRow.cycle_months, code: linkRow.invite_code, start: linkRow.start_date,
+          updatedAt: linkRow.updated_at
+        },
+        sharedRid: linkRow.shared_rid,
+        bSets: sessRow ? safeJsonParse(sessRow.b_sets_json, {}) : {},
+        wod: sessRow ? safeJsonParse(sessRow.wod_json, null) : null,
+        badges: sessRow ? safeJsonParse(sessRow.badges_json, []) : [],
+        updatedAt: maxPtTs
+      };
+    }
   }
 
   const incomingQueue = Array.isArray(payload.syncQueue)
@@ -432,7 +453,7 @@ export async function onRequest(context) {
         height: userRow.height, goal: userRow.goal, macros: safeJsonParse(userRow.macros_json, { p: 150, c: 220, g: 70 }),
         plan: userRow.plan, metaName: userRow.meta_name || '', updatedAt: userRow.updated_at
       } : null,
-      routines: routineRows.map(r => ({
+      routines: mergedRoutines.map(r => ({
         id: r.id, name: r.name, days: safeJsonParse(r.days_json, []),
         start: r.start_date, until: r.until_date, ex: safeJsonParse(r.ex_json, []), updatedAt: r.updated_at
       })),

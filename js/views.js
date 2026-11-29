@@ -1151,12 +1151,24 @@ export function per() {
         </div>
         <button class="btn" style="width:100%;background:var(--pt);color:#101828">Activar vínculo de equipo</button>
       </form>
+      <div style="margin-top:14px;border-top:1px solid var(--ln);padding-top:10px">
+        <b style="font-size:13px;display:block;margin-bottom:4px">¿Tienes un código de equipo?</b>
+        <p class="mut" style="font-size:12px;margin:0 0 8px">Si tu partner ya creó el equipo, ingresa su código para sincronizar la rutina compartida.</p>
+        <form data-f="partner-join" class="fl" style="margin:0">
+          <input name="code" required placeholder="Ej. FUTUR-BBKP" aria-label="Código de equipo" style="text-transform:uppercase">
+          <button class="btn sm" style="flex:0 0 auto;background:var(--pt);color:#101828">Unirme al equipo</button>
+        </form>
+        <p class="mut" id="pt-join-msg" style="font-size:12px;margin:6px 0 0"></p>
+      </div>
     ` : (() => {
       const pt = S.partner.link, stPt = evalPartnerStats(), un = new Set((S.partner.badges || []).map(b => b.code));
       const goalSes = (pt.months || 1) * 12, pct = Math.min(100, Math.round(stPt.sessions / goalSes * 100));
       return `<div class="row" style="border-top:0;padding-top:0">
         <div><b>${esc(dName)} & ${esc(pt.name)}</b><br><span class="mut">Código D1: <b>${esc(pt.code)}</b> · ${pt.months} mes(es)</span></div>
-        <button type="button" class="btn sm g" data-a="pt-unlink">Desvincular</button>
+        <div style="display:flex;gap:4px;flex:0 0 auto">
+          <button type="button" class="btn sm g" data-a="pt-copy" data-code="${esc(pt.code)}">Copiar código</button>
+          <button type="button" class="btn sm g" data-a="pt-unlink">Desvincular</button>
+        </div>
       </div>
       <div class="bar"><i style="width:${pct}%;background:var(--pt)"></i></div>
       <p class="mut">${stPt.sessions}/${goalSes} sesiones juntos (${pct}%) · ${stPt.teamKg.toLocaleString()} kg en equipo</p>
