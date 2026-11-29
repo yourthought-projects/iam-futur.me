@@ -11,5 +11,5 @@ pages_build_output_dir = "."
 [[d1_databases]]
 binding = "DB"
 database_name = "iam-futur-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "a7e85b64-0adb-4b3f-9f67-4192f2c93f62"
 
