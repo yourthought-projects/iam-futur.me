@@ -1,7 +1,7 @@
 import {
   $, esc, uid, key, wd, today, S, isAlive, normalizeState, applyTheme, save, persistLocal,
-  recordTombstone, buildD1Payload, syncState, authSession, fromU, uLbl, toU, nav, draft, ui,
-  eatenOf, calcNeeds
+  recordTombstone, buildD1Payload, syncState, scheduleAutoSync, onSyncStatus, authSession,
+  fromU, uLbl, toU, nav, draft, ui, eatenOf, calcNeeds
 } from './state.js';
 import { getSetState } from './analytics.js';
 import {
@@ -214,14 +214,20 @@ document.addEventListener('click', e => {
     render(); return;
   }
   else if (a == 'out') {
-    S.sessionActive = false;
-    ui.onboarding = false;
-    ui.nutTour = false;
-    const hadAccount = !!S.account;
-    S.account = null;
-    persistLocal();
-    if (hadAccount) authSession('logout').catch(() => {});
-    render();
+    (async () => {
+      const hadAccount = !!S.account;
+      const pending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+      if (hadAccount && pending > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        await syncState().catch(() => {});
+      }
+      S.sessionActive = false;
+      ui.onboarding = false;
+      ui.nutTour = false;
+      S.account = null;
+      persistLocal();
+      if (hadAccount) await authSession('logout').catch(() => {});
+      render();
+    })();
     return;
   }
   else if (a == 'set-sex') { S.sex = b.dataset.v; S.updatedAt = now; save('user_profile', S.uid); render(); return; }
@@ -523,15 +529,46 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+onSyncStatus(({ isSyncing, pending, res }) => {
+  const statusEl = $('#cloud-sync-status');
+  if (statusEl) {
+    const label = isSyncing
+      ? 'Sincronizando...'
+      : (pending === 0 ? 'Sincronizado' : `${pending} ${pending === 1 ? 'pendiente' : 'pendientes'}`);
+    const lastTxt = S.account && S.lastSyncAt ? ` · Última sync: ${new Date(S.lastSyncAt).toLocaleString('es')}` : '';
+    statusEl.textContent = label + lastTxt;
+  }
+  if (!isSyncing && res && res.ok) {
+    const activeTag = document.activeElement && document.activeElement.tagName;
+    if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+      render();
+    }
+  }
+});
+
 window.addEventListener('online', () => {
-  if (S.account) syncState().then(res => { if (res.ok) render(); });
+  const pending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+  if (S.account && pending > 0) syncState().catch(() => {});
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!S.account) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const pending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+  if (document.visibilityState === 'hidden') {
+    if (pending > 0) syncState({ keepalive: true }).catch(() => {});
+  } else if (document.visibilityState === 'visible') {
+    const elapsed = Date.now() - (S.lastSyncAt || 0);
+    if (elapsed > 60000) syncState().catch(() => {});
+  }
 });
 
 window.S = S;
 window.save = save;
 window.buildD1Payload = buildD1Payload;
 window.syncState = syncState;
+window.scheduleAutoSync = scheduleAutoSync;
 window.authSession = authSession;
-window.__IFM__ = { S, save, buildD1Payload, syncState, authSession, recordTombstone, normalizeState };
+window.__IFM__ = { S, save, buildD1Payload, syncState, scheduleAutoSync, authSession, recordTombstone, normalizeState };
 
 render();

@@ -1,6 +1,6 @@
 import {
   $, esc, uid, nz, ic, pad, key, wd, today, fmt, DN, MON3, DNL,
-  S, isAlive, displayName, uLbl, toU, nav, draft, ui, routinesOn, eatenOf, calcNeeds, imc, pr, mp
+  S, isAlive, displayName, getSyncStatus, uLbl, toU, nav, draft, ui, routinesOn, eatenOf, calcNeeds, imc, pr, mp
 } from './state.js';
 import { MUSCLES, EXL, getExMeta, MM_ASSETS } from './catalog.js';
 import {
@@ -415,16 +415,16 @@ export function openRecipesSheet() {
 
 export function openSettingsSheet() {
   const cfg = S.cfg || { theme: 'auto', unit: 'kg' };
-  const pendingCount = (S.syncQueue || []).filter(q => q.status === 'pending').length;
-  const syncStatusTxt = pendingCount === 0
-    ? 'Todo sincronizado'
-    : `${pendingCount} ${pendingCount === 1 ? 'cambio pendiente' : 'cambios pendientes'}`;
+  const { isSyncing, pending: pendingCount } = getSyncStatus();
+  const syncStatusTxt = isSyncing
+    ? 'Sincronizando...'
+    : (pendingCount === 0 ? 'Sincronizado' : `${pendingCount} ${pendingCount === 1 ? 'pendiente' : 'pendientes'}`);
   const lastSyncTxt = S.lastSyncAt ? ` · Última sync: ${new Date(S.lastSyncAt).toLocaleString('es')}` : '';
 
   const cloudBlock = S.account
     ? `<div style="background:var(--bg);border:1px solid var(--hi-mid);border-radius:14px;padding:12px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <div><b style="font-size:13px">☁️ ${esc(S.account.email)}</b><br><span class="mut" style="font-size:11px;margin:0">${esc(syncStatusTxt)}${esc(lastSyncTxt)}</span></div>
+          <div><b style="font-size:13px">☁️ ${esc(S.account.email)}</b><br><span id="cloud-sync-status" class="mut" style="font-size:11px;margin:0">${esc(syncStatusTxt)}${esc(lastSyncTxt)}</span></div>
           <button type="button" class="btn sm g" data-a="cloud-logout">Desconectar</button>
         </div>
         <button type="button" class="btn sm" style="width:100%;margin-top:8px" data-a="sync-now">Sincronizar ahora</button>
@@ -432,7 +432,7 @@ export function openSettingsSheet() {
       </div>`
     : `<div style="background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:12px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-          <div><b style="font-size:13px">📱 Modo local</b><br><span class="mut" style="font-size:11px;margin:0">${esc(syncStatusTxt)}</span></div>
+          <div><b style="font-size:13px">📱 Modo local</b><br><span id="cloud-sync-status" class="mut" style="font-size:11px;margin:0">${esc(syncStatusTxt)}</span></div>
           <button type="button" class="btn sm g" data-a="sync-now">Sincronizar ahora</button>
         </div>
         <p class="mut" id="cloud-sync-msg" style="font-size:11px;margin:0 0 8px"></p>

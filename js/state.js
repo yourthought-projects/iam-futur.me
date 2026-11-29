@@ -230,6 +230,38 @@ export const buildD1Payload = () => {
 };
 
 const SYNC_QUEUE_MAX = 300;
+let isSyncing = false;
+let syncPendingAgain = false;
+let autoSyncTimer = null;
+let syncStatusListener = null;
+
+export const getSyncStatus = () => ({
+  isSyncing,
+  pending: (S.syncQueue || []).filter(q => q.status === 'pending').length
+});
+
+export const onSyncStatus = fn => {
+  syncStatusListener = typeof fn === 'function' ? fn : null;
+};
+
+function notifySyncStatus(res = null) {
+  if (!syncStatusListener) return;
+  try {
+    syncStatusListener({ ...getSyncStatus(), res });
+  } catch (e) {}
+}
+
+export function scheduleAutoSync(delayMs = 2500) {
+  if (!S.account) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (autoSyncTimer) clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(() => {
+    autoSyncTimer = null;
+    if (S.account && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      syncState().catch(() => {});
+    }
+  }, delayMs);
+}
 
 export const save = (entity = 'state', refId = 'global', action = 'upsert') => {
   try {
@@ -251,6 +283,8 @@ export const save = (entity = 'state', refId = 'global', action = 'upsert') => {
       }
     }
     persistLocal();
+    notifySyncStatus();
+    scheduleAutoSync(2500);
   } catch (e) {}
 };
 
@@ -338,22 +372,45 @@ export async function authSession(action, creds = {}, endpoint = '/api/auth/sess
   }
 }
 
-export async function syncState(endpoint = '/api/sync') {
+export async function syncState(optsOrEndpoint = '/api/sync', maybeOpts = {}) {
+  let endpoint = '/api/sync';
+  let opts = {};
+  if (typeof optsOrEndpoint === 'string') {
+    endpoint = optsOrEndpoint;
+    opts = maybeOpts || {};
+  } else if (optsOrEndpoint && typeof optsOrEndpoint === 'object') {
+    opts = optsOrEndpoint;
+    if (typeof opts.endpoint === 'string') endpoint = opts.endpoint;
+  }
+
+  if (isSyncing) {
+    syncPendingAgain = true;
+    const pending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
+    return { ok: false, queued: true, pending };
+  }
+
+  isSyncing = true;
+  notifySyncStatus();
+
   const payload = buildD1Payload();
   const sentOpIds = new Set(payload.queue.map(q => q.opId));
+  let result;
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      ...(opts.keepalive ? { keepalive: true } : {})
     });
     if (!res.ok) {
-      return { ok: false, offline: false, status: res.status, pending: payload.queue.length };
+      result = { ok: false, offline: false, status: res.status, pending: payload.queue.length };
+      return result;
     }
     const remote = await res.json();
     if (!remote || typeof remote !== 'object' || remote.ok === false) {
-      return { ok: false, offline: false, status: res.status, pending: payload.queue.length };
+      result = { ok: false, offline: false, status: res.status, pending: payload.queue.length };
+      return result;
     }
 
     const src = remote.changes && typeof remote.changes === 'object' ? remote.changes : remote;
@@ -428,10 +485,21 @@ export async function syncState(endpoint = '/api/sync') {
     normalizeState(S);
     persistLocal();
     const remainingPending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
-    return { ok: true, lastSyncAt: S.lastSyncAt, syncedCount, pending: remainingPending };
+    result = { ok: true, lastSyncAt: S.lastSyncAt, syncedCount, pending: remainingPending };
+    return result;
   } catch (err) {
     const pending = (S.syncQueue || []).filter(q => q.status === 'pending').length;
-    return { ok: false, offline: true, pending, error: err && err.message ? err.message : 'offline' };
+    result = { ok: false, offline: true, pending, error: err && err.message ? err.message : 'offline' };
+    return result;
+  } finally {
+    isSyncing = false;
+    notifySyncStatus(result);
+    if (syncPendingAgain) {
+      syncPendingAgain = false;
+      if (S.account && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        queueMicrotask(() => { syncState(endpoint).catch(() => {}); });
+      }
+    }
   }
 }
 
