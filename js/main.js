@@ -1,5 +1,5 @@
 import {
-  $, esc, uid, key, wd, today, S, isAlive, normalizeState, applyTheme, save, persistLocal,
+  $, esc, uid, key, fromKey, wd, today, S, isAlive, normalizeState, applyTheme, save, persistLocal,
   recordTombstone, buildD1Payload, syncState, scheduleAutoSync, onSyncStatus, authSession,
   fromU, uLbl, toU, nav, draft, ui, eatenOf, calcNeeds
 } from './state.js';
@@ -40,6 +40,12 @@ function deleteById(arr, id) {
 
 document.addEventListener('input', e => {
   if (e.target.id === 'exn') { ui.exOpen = true; updateExPRHint(); renderExDropdown(); }
+  else if (e.target.dataset && e.target.dataset.a === 'dex') {
+    const idx = +e.target.dataset.i, field = e.target.dataset.f;
+    if (draft.ex[idx]) {
+      draft.ex[idx][field] = field === 'kg' ? e.target.value : (parseInt(e.target.value, 10) || '');
+    }
+  }
 });
 
 document.addEventListener('focusin', e => {
@@ -198,9 +204,44 @@ document.addEventListener('click', e => {
   }
   else if (a == 'day') draft.days = draft.days.includes(i) ? draft.days.filter(x => x != i) : [...draft.days, i];
   else if (a == 'rmex') draft.ex.splice(i, 1);
+  else if (a == 'editr') {
+    const r = (S.r || []).find(x => isAlive(x) && String(x.id) === String(b.dataset.id));
+    if (!r) return;
+    let months = 1;
+    if (r.start && r.until) {
+      const diffDays = Math.round((fromKey(r.until) - fromKey(r.start)) / 86400000);
+      if (diffDays <= 10) months = 0;
+      else if (diffDays <= 45) months = 1;
+      else if (diffDays <= 75) months = 2;
+      else if (diffDays <= 120) months = 3;
+      else if (diffDays <= 240) months = 6;
+      else months = 12;
+    }
+    Object.assign(draft, {
+      editId: r.id,
+      name: r.name || '',
+      days: Array.isArray(r.days) ? [...r.days] : [],
+      months,
+      ex: Array.isArray(r.ex) ? r.ex.map(e => ({ ...e })) : []
+    });
+    render();
+    requestAnimationFrame(() => {
+      const el = $('#rut-editor');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return;
+  }
+  else if (a == 'cancel-editr') {
+    Object.assign(draft, { editId: null, name: '', days: [], months: 1, ex: [] });
+    render();
+    return;
+  }
   else if (a == 'delr') {
     const id = b.dataset.id;
-    if (id) { recordTombstone('routine', id); deleteById(S.r, id); save('routine', id, 'delete'); }
+    if (id) {
+      if (String(draft.editId) === String(id)) Object.assign(draft, { editId: null, name: '', days: [], months: 1, ex: [] });
+      recordTombstone('routine', id); deleteById(S.r, id); save('routine', id, 'delete');
+    }
     render(); return;
   }
   else if (a == 'delm') {
@@ -279,11 +320,38 @@ document.addEventListener('click', e => {
   else if (a == 'est') { const r = est($('#mn').value); if (r.k) { $('#mk').value = r.k; $('#mpr').value = r.p; $('#mcb').value = r.c; $('#mgr').value = r.g; } $('#mh').textContent = r.msg; return; }
   else if (a == 'saver') {
     if (!draft.name.trim() || !draft.days.length || !draft.ex.length) { $('#err').textContent = 'Falta el nombre, al menos un día y un ejercicio.'; return; }
-    const s = new Date(), u = new Date(s); if (draft.months > 0) u.setMonth(u.getMonth() + draft.months); else u.setDate(u.getDate() + 6);
+    const cleanEx = draft.ex.map(e => ({
+      ...e,
+      s: Math.max(1, parseInt(e.s, 10) || 3),
+      r: Math.max(1, parseInt(e.r, 10) || 10),
+      kg: e.kg === '' || e.kg == null ? '' : e.kg
+    }));
+    const s = new Date(), u = new Date(s);
+    if (draft.months > 0) u.setMonth(u.getMonth() + draft.months); else u.setDate(u.getDate() + 6);
+
+    if (draft.editId) {
+      const existing = (S.r || []).find(x => isAlive(x) && String(x.id) === String(draft.editId));
+      if (existing) {
+        const startDate = existing.start || key(s);
+        const uBase = fromKey(startDate);
+        if (draft.months > 0) uBase.setMonth(uBase.getMonth() + draft.months); else uBase.setDate(uBase.getDate() + 6);
+        const untilDate = key(uBase) < key(s) ? key(u) : key(uBase);
+        existing.name = draft.name.trim();
+        existing.days = [...draft.days].sort();
+        existing.start = startDate;
+        existing.until = untilDate;
+        existing.ex = cleanEx;
+        existing.updatedAt = now;
+        Object.assign(draft, { editId: null, name: '', days: [], months: 1, ex: [] });
+        save('routine', existing.id, 'upsert');
+        render();
+        return;
+      }
+    }
     const rid = uid();
-    S.r.push({ id: rid, name: draft.name.trim(), days: [...draft.days].sort(), start: key(s), until: key(u), ex: draft.ex, updatedAt: now });
-    Object.assign(draft, { name: '', days: [], months: 1, ex: [] });
-    save('routine', rid); render(); return;
+    S.r.push({ id: rid, name: draft.name.trim(), days: [...draft.days].sort(), start: key(s), until: key(u), ex: cleanEx, updatedAt: now });
+    Object.assign(draft, { editId: null, name: '', days: [], months: 1, ex: [] });
+    save('routine', rid, 'upsert'); render(); return;
   }
   else if (a == 'sug') {
     const L = [['Desayuno: 2 huevos, tostada y fruta', 380, 22, 28, 18], ['Colación: yogur con almendras', 190, 14, 12, 9], ['Comida: pollo, arroz y ensalada', 600, 45, 62, 15], ['Colación: batido de proteína y plátano', 225, 26, 27, 2], ['Cena: pescado con verduras y aguacate', 450, 35, 20, 24], ['Extra: avena con leche', 270, 13, 39, 8], ['Extra: tortillas con frijoles', 330, 14, 55, 4]];

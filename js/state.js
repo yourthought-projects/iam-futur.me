@@ -516,7 +516,7 @@ export const fromU = val => {
 };
 
 export const nav = { tab: 'hoy' };
-export const draft = { name: '', days: [], months: 1, ex: [] };
+export const draft = { editId: null, name: '', days: [], months: 1, ex: [] };
 export const ui = {
   ringIdx: {},
   turn: 'A',

@@ -979,7 +979,7 @@ export function ej() {
   return `<h1>Ejercicios</h1><p class="mut">Tu semana</p><div class="wk">${wk}</div>
   <section class="card"><h2>Mis rutinas</h2>${aliveR.length ? aliveR.map(r => {
     const isSh = S.partner && S.partner.link && String(S.partner.sharedRid) === String(r.id);
-    return `<div class="row"><div><b>${esc(r.name)}</b> ${isSh ? '<span class="pt-pill">🤝 Equipo</span>' : ''}<br><span class="mut">${r.days.map(i => DN[i]).join(' ')} · hasta ${fmt(r.until, { day: 'numeric', month: 'short' })} · ${r.ex.length} ejercicios</span></div><div style="display:flex;gap:4px;flex:0 0 auto">${S.partner && S.partner.link && !isSh ? `<button type="button" class="btn sm g" data-a="pt-share" data-id="${r.id}">Equipo</button>` : ''}<button type="button" class="btn sm g" data-a="delr" data-id="${r.id}" aria-label="Borrar rutina">Borrar</button></div></div>`;
+    return `<div class="row"><div><b>${esc(r.name)}</b> ${isSh ? '<span class="pt-pill">🤝 Equipo</span>' : ''}<br><span class="mut">${r.days.map(i => DN[i]).join(' ')} · hasta ${fmt(r.until, { day: 'numeric', month: 'short' })} · ${r.ex.length} ejercicios</span></div><div style="display:flex;gap:4px;flex:0 0 auto">${S.partner && S.partner.link && !isSh ? `<button type="button" class="btn sm g" data-a="pt-share" data-id="${r.id}">Equipo</button>` : ''}<button type="button" class="btn sm g" data-a="editr" data-id="${r.id}" aria-label="Editar rutina">Editar</button><button type="button" class="btn sm g" data-a="delr" data-id="${r.id}" aria-label="Borrar rutina">Borrar</button></div></div>`;
   }).join('') : '<p class="mut">Aún no tienes rutinas.</p>'}</section>
   ${ui.onboarding && ui.obStep === 'ej' ? `<div class="guide-box">
     <h3><span>📋 1. Plantillas de rutinas</span><span class="pr-pill" style="margin:0">Paso 2 de 2</span></h3>
@@ -995,9 +995,9 @@ export function ej() {
     <h3><span>🏋️ 2. Crea tu propia rutina o usa Coach IA</span></h3>
     <p>Ponle un nombre, elige los días de la semana y busca ejercicios filtrando por músculo (verás tu mejor marca previa si ya lo hiciste). Si no sabes por dónde empezar, toca <b>Coach IA</b> arriba a la derecha para armarla según tu perfil. <b>¿Tienes dudas sobre cómo se ejecuta un movimiento?</b> Pulsa <b>Ver ejemplo</b> para ver su animación paso a paso.</p>
   </div>` : ''}
-  <section class="card">
+  <section class="card" id="rut-editor" style="${draft.editId ? 'border-color:var(--hi)' : ''}">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
-      <h2 style="margin:0">Nueva rutina</h2>
+      <h2 style="margin:0">${draft.editId ? 'Editando rutina' : 'Nueva rutina'}</h2>
       <button type="button" class="btn-ai-ic" data-a="open-ai-rut" title="Entrenador IA" aria-label="Entrenador IA">${aiRoutineIcon()}<span>Coach IA</span></button>
     </div>
     <input id="rn" placeholder="Nombre (ej. Pecho y tríceps)" aria-label="Nombre de la rutina" value="${esc(draft.name)}">
@@ -1006,7 +1006,17 @@ export function ej() {
     <p class="mut" style="margin:10px 0 4px">Repetir</p>
     <select id="rm" aria-label="Repetir">${[[0, 'Solo esta semana'], [1, '1 mes'], [2, '2 meses'], [3, '3 meses'], [6, '6 meses'], [12, '12 meses']].map(o => `<option value="${o[0]}" ${draft.months == o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
     <h3>Ejercicios</h3>
-    ${draft.ex.map((e, i) => `<div class="row"><span><button class="lk" data-a="view" data-n="${esc(e.n)}">${esc(e.n)}</button></span><b>${e.s}×${e.r}${e.kg ? ' · ' + e.kg + ' kg' : ''}</b><button class="btn g" data-a="rmex" data-i="${i}" aria-label="Quitar ejercicio">Quitar</button></div>`).join('')}
+    ${draft.ex.map((e, i) => `<div style="border-top:1px solid var(--ln);padding:8px 0">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <button type="button" class="lk" style="padding:0;min-height:32px" data-a="view" data-n="${esc(e.n)}">${esc(e.n)}</button>
+        <button type="button" class="btn sm g" data-a="rmex" data-i="${i}" aria-label="Quitar ejercicio">Quitar</button>
+      </div>
+      <div class="fl" style="margin:6px 0 0">
+        <div><label class="mut" style="font-size:11px">Series</label><input type="number" min="1" inputmode="numeric" data-a="dex" data-i="${i}" data-f="s" value="${esc(e.s)}" aria-label="Series de ${esc(e.n)}"></div>
+        <div><label class="mut" style="font-size:11px">Reps</label><input type="number" min="1" inputmode="numeric" data-a="dex" data-i="${i}" data-f="r" value="${esc(e.r)}" aria-label="Reps de ${esc(e.n)}"></div>
+        <div><label class="mut" style="font-size:11px">Peso (kg)</label><input type="number" step="0.5" inputmode="decimal" data-a="dex" data-i="${i}" data-f="kg" value="${esc(e.kg ?? '')}" placeholder="—" aria-label="Peso de ${esc(e.n)}"></div>
+      </div>
+    </div>`).join('')}
     <div class="m-filter" role="tablist" aria-label="Filtrar por músculo principal">
       <button type="button" class="mf-chip ${ui.exFilter === 'all' ? 'on' : ''}" data-a="ex-mf" data-m="all">Todos (${allExNames.length})</button>
       ${Object.entries(MUSCLES).map(([mk, mv]) => `<button type="button" class="mf-chip ${ui.exFilter === mk ? 'on' : ''}" data-a="ex-mf" data-m="${mk}">${mv.n.split(' ')[0]}</button>`).join('')}
@@ -1028,7 +1038,9 @@ export function ej() {
       <div class="fl"><button type="button" class="btn g" data-a="viewf">Ver ejemplo</button><button class="btn">Añadir</button></div>
     </form>
     <p class="mut" id="err"></p>
-    <button class="btn" style="width:100%" data-a="saver">Guardar rutina</button>
+    ${draft.editId
+      ? `<div class="fl" style="margin:0"><button type="button" class="btn g" data-a="cancel-editr">Cancelar edición</button><button type="button" class="btn" data-a="saver">Guardar cambios</button></div>`
+      : `<button class="btn" style="width:100%" data-a="saver">Guardar rutina</button>`}
   </section>
   ${ui.onboarding && ui.obStep === 'ej' ? `<div class="guide-box">
     <h3><span>🛠️ 3. Diseñador de ejercicios</span></h3>
